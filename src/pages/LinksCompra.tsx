@@ -29,6 +29,7 @@ type LinkCompra = {
   tipo: Tipo;
   turma_id: string | null;
   ativo: boolean;
+  orientacoes: string | null;
 };
 
 const TIPOS: { value: Tipo; label: string }[] = [
@@ -50,6 +51,7 @@ export default function LinksCompra() {
     tipo: "material" as Tipo,
     turma_id: TODA_ESCOLA,
     ativo: true,
+    orientacoes: "",
   });
 
   const { data: turmas } = useQuery({
@@ -84,7 +86,7 @@ export default function LinksCompra() {
 
   const reset = () => {
     setEditing(null);
-    setForm({ titulo: "", url: "", tipo: "material", turma_id: TODA_ESCOLA, ativo: true });
+    setForm({ titulo: "", url: "", tipo: "material", turma_id: TODA_ESCOLA, ativo: true, orientacoes: "" });
   };
 
   const save = useMutation({
@@ -95,6 +97,7 @@ export default function LinksCompra() {
         tipo: form.tipo,
         turma_id: form.turma_id === TODA_ESCOLA ? null : form.turma_id,
         ativo: form.ativo,
+        orientacoes: form.orientacoes.trim() || null,
       };
       if (editing) {
         const { error } = await supabase.from("escola_links_compras").update(payload).eq("id", editing.id);
@@ -165,6 +168,7 @@ export default function LinksCompra() {
       tipo: l.tipo,
       turma_id: l.turma_id ?? TODA_ESCOLA,
       ativo: l.ativo,
+      orientacoes: l.orientacoes ?? "",
     });
     setOpen(true);
   };
@@ -233,6 +237,15 @@ export default function LinksCompra() {
                     </SelectContent>
                   </Select>
                 </div>
+              </div>
+              <div>
+                <Label>Orientações (opcional)</Label>
+                <Textarea
+                  rows={3}
+                  value={form.orientacoes}
+                  onChange={(e) => setForm({ ...form, orientacoes: e.target.value })}
+                  placeholder="O que o responsável deve fazer ao acessar o link. Ex.: Escolha o kit do 5º ano e finalize o pagamento até 10/12."
+                />
               </div>
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox checked={form.ativo} onCheckedChange={(v) => setForm({ ...form, ativo: !!v })} />
