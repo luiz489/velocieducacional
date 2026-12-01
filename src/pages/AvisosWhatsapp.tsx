@@ -147,7 +147,12 @@ export default function AvisosWhatsapp() {
       let arquivoUrl: string | undefined;
       let arquivoNome: string | undefined;
       if (arquivo) {
-        const caminho = `${escolaAtivaId}/${Date.now()}-${arquivo.name}`;
+        // O caminho no storage não aceita acento/ç nem outros caracteres fora de a-z0-9: o nome
+        // original (com acento) continua indo pro WhatsApp normalmente, só o caminho é "limpo".
+        const nomeLimpo = arquivo.name
+          .normalize("NFD").replace(/[̀-ͯ]/g, "")
+          .replace(/[^a-zA-Z0-9._-]/g, "_");
+        const caminho = `${escolaAtivaId}/${Date.now()}-${nomeLimpo}`;
         const { error: errUpload } = await supabase.storage.from("avisos-anexos").upload(caminho, arquivo);
         if (errUpload) throw new Error("Falha ao enviar o arquivo: " + errUpload.message);
         const { data: assinada, error: errAssinar } = await supabase.storage.from("avisos-anexos").createSignedUrl(caminho, 3600);
