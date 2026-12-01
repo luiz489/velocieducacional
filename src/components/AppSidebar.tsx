@@ -32,6 +32,7 @@ import {
   ShoppingBag,
   ListChecks,
   ShieldQuestion,
+  UserRoundCheck,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
@@ -72,6 +73,7 @@ const menuGroups = [
       { title: "Matrículas", url: "/matriculas", icon: ClipboardList },
       { title: "(Re)matrícula", url: "/rematricula", icon: ClipboardEdit },
       { title: "Carteirinhas", url: "/carteirinhas", icon: IdCard },
+      { title: "Quem pode buscar", url: "/autorizados-buscar", icon: UserRoundCheck },
       { title: "Categorias/Segmentos", url: "/categorias", icon: Layers },
       { title: "Disciplinas", url: "/disciplinas", icon: BookOpen },
       { title: "Horário Escolar", url: "/horarios", icon: Clock },
@@ -121,6 +123,7 @@ const menuGroups = [
       { title: "Links úteis", url: "/links-compra", icon: ShoppingBag },
       { title: "Listas de materiais", url: "/listas-materiais", icon: ListChecks },
       { title: "Diagnóstico de login (app)", url: "/diagnostico-login-familia", icon: ShieldQuestion },
+      { title: "Canal sigiloso", url: "/canal-sigiloso", icon: ShieldAlert },
     ],
   },
   {

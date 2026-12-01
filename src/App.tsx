@@ -35,6 +35,8 @@ import AvisosWhatsapp from "@/pages/AvisosWhatsapp";
 import LinksCompra from "@/pages/LinksCompra";
 import ListasMateriais from "@/pages/ListasMateriais";
 import DiagnosticoLoginFamilia from "@/pages/DiagnosticoLoginFamilia";
+import AutorizadosBuscar from "@/pages/AutorizadosBuscar";
+import CanalSigiloso from "@/pages/CanalSigiloso";
 import Horarios from "@/pages/Horarios";
 import Professores from "@/pages/Professores";
 import Calendario from "@/pages/Calendario";
@@ -132,6 +134,8 @@ function ProtectedRoutes() {
             <Route path="/links-compra" element={<LinksCompra />} />
             <Route path="/listas-materiais" element={<ListasMateriais />} />
             <Route path="/diagnostico-login-familia" element={<DiagnosticoLoginFamilia />} />
+            <Route path="/autorizados-buscar" element={<AutorizadosBuscar />} />
+            <Route path="/canal-sigiloso" element={<CanalSigiloso />} />
             <Route path="/horarios" element={<Horarios />} />
             <Route path="/calendario" element={<Calendario />} />
             <Route path="/rematricula" element={<Rematricula />} />
