@@ -23,7 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
 import { supabase } from "@/integrations/supabase/client";
 import { chamarAvisosWhatsapp, personasParaEnviar, PERSONAS, type Persona } from "@/lib/avisosWhatsapp";
-import { CheckCircle2, Loader2, MessageCircle, Search, Send, WifiOff, X } from "lucide-react";
+import { CheckCircle2, Loader2, MessageCircle, Paperclip, Search, Send, WifiOff, X } from "lucide-react";
 
 type Contato = { parentesco: "pai" | "mae" | "responsavel"; nome: string | null; telefone: string | null };
 type AlunoBusca = { id: string; nome: string; contatos: Contato[] };
@@ -33,7 +33,7 @@ type Aviso = {
   id: string; mensagem: string; destino_tipo: "aluno" | "turma" | "todos"; aluno_nome: string | null; turma_nome: string | null;
   personas: string[]; status: "pendente" | "enviando" | "concluido" | "erro"; erro: string | null;
   total_destinatarios: number; total_enviados: number; total_erros: number; total_sem_telefone: number;
-  criado_por_nome: string | null; created_at: string;
+  criado_por_nome: string | null; created_at: string; arquivo_nome: string | null;
 };
 type EstadoWhatsapp =
   | { habilitado: false }
@@ -105,7 +105,19 @@ export default function AvisosWhatsapp() {
   const [turmaSelecionada, setTurmaSelecionada] = useState<{ id: string; nome: string } | null>(null);
   const [persona, setPersona] = useState<Persona>("responsavel");
   const [mensagem, setMensagem] = useState("");
+  const [arquivo, setArquivo] = useState<File | null>(null);
   const [confirmar, setConfirmar] = useState(false);
+  const TAMANHO_MAX_ANEXO = 15 * 1024 * 1024; // 15 MB (limite do WhatsApp pra documentos é maior, mas isso já cobre o uso comum)
+
+  function escolherArquivo(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0] ?? null;
+    if (f && f.size > TAMANHO_MAX_ANEXO) {
+      toast.error("Arquivo muito grande (máximo 15 MB).");
+      e.target.value = "";
+      return;
+    }
+    setArquivo(f);
+  }
 
   function selecionarDestino(d: Destino) {
     setDestino(d);
@@ -131,16 +143,31 @@ export default function AvisosWhatsapp() {
   });
 
   const enviarMut = useMutation({
-    mutationFn: () => chamarAvisosWhatsapp<{ total_destinatarios: number; total_sem_telefone: number }>("criar_envio", {
-      mensagem,
-      destino_tipo: destino,
-      aluno_id: destino === "aluno" ? alunoSelecionado?.id : undefined,
-      turma_id: destino === "turma" && turmaModo === "uma" ? turmaSelecionada?.id : undefined,
-      personas: personasParaEnviar(persona),
-    }, escolaAtivaId),
+    mutationFn: async () => {
+      let arquivoUrl: string | undefined;
+      let arquivoNome: string | undefined;
+      if (arquivo) {
+        const caminho = `${escolaAtivaId}/${Date.now()}-${arquivo.name}`;
+        const { error: errUpload } = await supabase.storage.from("avisos-anexos").upload(caminho, arquivo);
+        if (errUpload) throw new Error("Falha ao enviar o arquivo: " + errUpload.message);
+        const { data: assinada, error: errAssinar } = await supabase.storage.from("avisos-anexos").createSignedUrl(caminho, 3600);
+        if (errAssinar || !assinada) throw new Error("Falha ao gerar o link do arquivo: " + (errAssinar?.message ?? ""));
+        arquivoUrl = assinada.signedUrl;
+        arquivoNome = arquivo.name;
+      }
+      return chamarAvisosWhatsapp<{ total_destinatarios: number; total_sem_telefone: number }>("criar_envio", {
+        mensagem,
+        destino_tipo: destino,
+        aluno_id: destino === "aluno" ? alunoSelecionado?.id : undefined,
+        turma_id: destino === "turma" && turmaModo === "uma" ? turmaSelecionada?.id : undefined,
+        personas: personasParaEnviar(persona),
+        arquivo_url: arquivoUrl,
+        arquivo_nome: arquivoNome,
+      }, escolaAtivaId);
+    },
     onSuccess: (r) => {
       toast.success(`Envio iniciado para ${r.total_destinatarios} destinatário(s)${r.total_sem_telefone ? ` (${r.total_sem_telefone} sem telefone cadastrado, não recebem)` : ""}.`);
-      setMensagem(""); setAlunoSelecionado(null); setTermo(""); setTurmaSelecionada(null); setConfirmar(false);
+      setMensagem(""); setAlunoSelecionado(null); setTermo(""); setTurmaSelecionada(null); setArquivo(null); setConfirmar(false);
       qc.invalidateQueries({ queryKey: ["avisos-whatsapp-lista", escolaAtivaId] });
     },
     onError: (e: Error) => { toast.error(e.message); setConfirmar(false); },
@@ -314,6 +341,18 @@ export default function AvisosWhatsapp() {
             <Textarea rows={4} value={mensagem} onChange={(e) => setMensagem(e.target.value)} placeholder="Escreva o aviso…" />
           </div>
 
+          <div className="space-y-2">
+            <Label>Anexo (opcional)</Label>
+            {arquivo ? (
+              <div className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
+                <span className="flex items-center gap-2 truncate"><Paperclip className="h-4 w-4 shrink-0" /> {arquivo.name}</span>
+                <Button variant="ghost" size="sm" onClick={() => setArquivo(null)}><X className="h-4 w-4" /></Button>
+              </div>
+            ) : (
+              <Input type="file" onChange={escolherArquivo} />
+            )}
+          </div>
+
           {status !== "WORKING" && <p className="text-sm text-amber-600 dark:text-amber-400">Conecte o WhatsApp acima antes de enviar.</p>}
 
           <Button className="gap-2" disabled={!podeEnviar || enviarMut.isPending} onClick={() => setConfirmar(true)}>
@@ -363,7 +402,10 @@ export default function AvisosWhatsapp() {
                   <TableCell className="text-sm">
                     {a.destino_tipo === "aluno" ? a.aluno_nome : a.destino_tipo === "turma" ? (a.turma_nome ?? "Turma") : "Todos os alunos"}
                   </TableCell>
-                  <TableCell className="max-w-xs truncate text-sm" title={a.mensagem}>{a.mensagem}</TableCell>
+                  <TableCell className="max-w-xs truncate text-sm" title={a.mensagem}>
+                    {a.mensagem}
+                    {a.arquivo_nome && <Paperclip className="ml-1 inline h-3 w-3 text-muted-foreground" />}
+                  </TableCell>
                   <TableCell><Badge variant={STATUS_VARIANT[a.status]}>{STATUS_LABEL[a.status]}</Badge></TableCell>
                   <TableCell className="text-right text-sm">
                     {a.total_enviados}/{a.total_destinatarios}{a.total_erros ? ` · ${a.total_erros} erro(s)` : ""}{a.total_sem_telefone ? ` · ${a.total_sem_telefone} sem telefone` : ""}

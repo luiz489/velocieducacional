@@ -164,6 +164,8 @@ Deno.serve(async (req: Request) => {
 
       const mensagem = String(corpo.mensagem ?? "").trim();
       if (!mensagem) return json({ ok: false, erro: "A mensagem não pode ficar vazia." }, 400);
+      const arquivoUrl = corpo.arquivo_url ? String(corpo.arquivo_url) : null;
+      const arquivoNome = corpo.arquivo_nome ? String(corpo.arquivo_nome) : null;
       const destinoTipo = corpo.destino_tipo === "aluno" ? "aluno" : corpo.destino_tipo === "turma" ? "turma" : corpo.destino_tipo === "todos" ? "todos" : null;
       if (!destinoTipo) return json({ ok: false, erro: "Informe o destino: um aluno, uma turma ou todos." }, 400);
       const personas = Array.isArray(corpo.personas) ? corpo.personas.filter((p: unknown) => ["pai", "mae", "responsavel"].includes(String(p))) : [];
@@ -223,7 +225,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: aviso, error: errAviso } = await db.from("avisos_whatsapp").insert({
         escola_id: escolaId, mensagem, destino_tipo: destinoTipo, aluno_id: alunoId, aluno_nome: alunoNomeUnico,
-        turma_id: turmaId, turma_nome: turmaNome,
+        turma_id: turmaId, turma_nome: turmaNome, arquivo_url: arquivoUrl, arquivo_nome: arquivoNome,
         personas, status: "enviando", total_destinatarios: comTelefone, total_sem_telefone: semTelefone,
       }).select("id").single();
       if (errAviso || !aviso) return json({ ok: false, erro: errAviso?.message ?? "Falha ao criar o envio." }, 500);
@@ -238,7 +240,10 @@ Deno.serve(async (req: Request) => {
 
       const fila = (itensSalvos ?? []).filter((i) => i.status === "pendente").map((i) => ({ item_id: i.id, telefone: i.telefone as string }));
       try {
-        await chamarN8n(db, { acao: "enviar", sessao: cfg.sessao, aviso_id: aviso.id, mensagem, itens: fila }, 15_000);
+        await chamarN8n(db, {
+          acao: "enviar", sessao: cfg.sessao, aviso_id: aviso.id, mensagem, itens: fila,
+          ...(arquivoUrl ? { arquivo: { url: arquivoUrl, nome: arquivoNome } } : {}),
+        }, 15_000);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         await db.from("avisos_whatsapp").update({ status: "erro", erro: msg.slice(0, 300) }).eq("id", aviso.id);
