@@ -184,10 +184,10 @@ export default function LinksCompra() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold flex items-center gap-2">
-            <ShoppingBag className="h-7 w-7 text-primary" /> Links de compra
+            <ShoppingBag className="h-7 w-7 text-primary" /> Links úteis
           </h1>
           <p className="text-muted-foreground">
-            Links de material escolar e uniforme que aparecem na aba Escola do app dos responsáveis.
+            Links (material escolar, uniforme, documentos etc.) que aparecem na aba Escola do app dos responsáveis.
           </p>
         </div>
         <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) reset(); }}>
