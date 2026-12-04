@@ -645,14 +645,10 @@ export default function Matriculas() {
       toast.success("Matrícula atualizada!");
 
       if (dadosAlteraramFinanceiro) {
-        const quer = confirm(
-          "Você alterou dados que afetam o valor/vencimento das parcelas (turma, data de ingresso, desconto, bolsa, dia de vencimento negociado ou valor/parcelas/datas da matrícula).\n\n" +
-          "Quer recalcular as parcelas financeiras com os dados novos agora?\n\n" +
-          "Parcelas já pagas serão mantidas como estão - só as pendentes/atrasadas são recriadas."
-        );
-        if (quer) {
-          await recalcularFinanceiro(editingMatricula.id);
-        }
+        // Recalcula sozinho, sem perguntar: a RPC só mexe em parcelas Pendente/Atrasado (as pagas ou já
+        // registradas no banco ficam intactas), então um confirm() aqui só arriscava deixar parcelas
+        // antigas órfãs se alguém cancelasse ou fechasse o diálogo sem querer.
+        await recalcularFinanceiro(editingMatricula.id);
       }
       setEditingMatricula(null);
     }
