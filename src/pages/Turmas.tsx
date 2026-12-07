@@ -188,13 +188,15 @@ export default function Turmas() {
     );
   };
 
-  const handleExportarContatos = async () => {
+  const handleExportarContatos = async (apenasTurma?: TurmaRow) => {
     if (!escolaAtivaId) return;
     setExportandoContatos(true);
-    const { data, error } = await supabase
+    let query = supabase
       .from("matriculas")
       .select("turma_id, alunos ( nome, status, responsavel_financeiro, telefone_responsavel, email_responsavel )")
       .eq("escola_id", escolaAtivaId);
+    if (apenasTurma) query = query.eq("turma_id", apenasTurma.id);
+    const { data, error } = await query;
     setExportandoContatos(false);
     if (error) {
       toast.error("Erro ao gerar relatório de contatos: " + error.message);
@@ -215,7 +217,7 @@ export default function Turmas() {
     }
 
     exportarContatosPorTurmaPDF(
-      [...turmas]
+      (apenasTurma ? [apenasTurma] : [...turmas])
         .sort((a, b) => a.nome.localeCompare(b.nome))
         .map((t) => ({
           nome: t.nome,
@@ -247,10 +249,10 @@ export default function Turmas() {
           <Button
             variant="outline"
             disabled={!escolaAtivaId || exportandoContatos}
-            onClick={handleExportarContatos}
+            onClick={() => handleExportarContatos()}
           >
             <Download className="h-4 w-4 mr-2" />
-            {exportandoContatos ? "Gerando..." : "Contatos por Turma (PDF)"}
+            {exportandoContatos ? "Gerando..." : "Contatos de Todas as Turmas (PDF)"}
           </Button>
           <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) resetForm(); }}>
             <DialogTrigger asChild>
@@ -436,6 +438,7 @@ export default function Turmas() {
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem onClick={() => handleVerAlunos(turma)}>Ver Alunos</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handleExportarContatos(turma)}>Exportar Contatos (PDF)</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => openEdit(turma)}>Editar</DropdownMenuItem>
                         <DropdownMenuItem className="text-destructive" onClick={() => handleDelete(turma)}>Excluir</DropdownMenuItem>
                       </DropdownMenuContent>
