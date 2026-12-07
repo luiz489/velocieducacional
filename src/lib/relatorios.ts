@@ -456,3 +456,54 @@ export function exportarFinanceiroPDF(
   addFooter(doc);
   doc.save(`contas_a_receber_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
+
+interface AlunoContato {
+  nome: string;
+  responsavel_financeiro: string;
+  telefone_responsavel: string | null;
+  email_responsavel: string | null;
+}
+
+interface TurmaContatos {
+  nome: string;
+  turno: string;
+  ano_letivo: number;
+  alunos: AlunoContato[];
+}
+
+/** Exporta, num único PDF, os alunos e o contato do responsável financeiro de cada turma (uma tabela por turma). */
+export function exportarContatosPorTurmaPDF(turmas: TurmaContatos[]) {
+  const doc = new jsPDF();
+  addHeader(doc, "Contatos por Turma");
+
+  let y = 48;
+  for (const turma of turmas) {
+    if (y > doc.internal.pageSize.getHeight() - 50) {
+      doc.addPage();
+      y = 20;
+    }
+    y = addSectionTitle(doc, `${turma.nome} — ${turma.turno} (${turma.ano_letivo})`, y);
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: 14, right: 14 },
+      head: [["Aluno", "Responsável", "Telefone", "E-mail"]],
+      body: turma.alunos.length > 0
+        ? turma.alunos.map((a) => [
+            a.nome,
+            a.responsavel_financeiro,
+            a.telefone_responsavel || "—",
+            a.email_responsavel || "—",
+          ])
+        : [["Nenhum aluno matriculado nesta turma", "—", "—", "—"]],
+      styles: { fontSize: 8, cellPadding: 3, font: "helvetica" },
+      headStyles: { fillColor: [26, 54, 93], textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [245, 247, 250] },
+    });
+
+    y = (doc as any).lastAutoTable.finalY + 10;
+  }
+
+  addFooter(doc);
+  doc.save(`contatos_por_turma_${new Date().toISOString().slice(0, 10)}.pdf`);
+}

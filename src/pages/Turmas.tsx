@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Search, Plus, MoreHorizontal, BookOpen, Users } from "lucide-react";
+import { Search, Plus, MoreHorizontal, BookOpen, Users, Download } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +24,8 @@ import { useTurmas, type TurmaRow } from "@/hooks/useTurmas";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { exportarContatosPorTurmaPDF } from "@/lib/relatorios";
+import { mascaraTelefone } from "@/lib/masks";
 
 function getOcupacaoColor(percent: number) {
   if (percent >= 95) return "destructive" as const;
@@ -94,6 +96,7 @@ export default function Turmas() {
   const [turmaAlunos, setTurmaAlunos] = useState<TurmaRow | null>(null);
   const [alunosDaTurma, setAlunosDaTurma] = useState<{ id: string; nome: string; cpf: string; status_pagamento: string }[]>([]);
   const [loadingAlunos, setLoadingAlunos] = useState(false);
+  const [exportandoContatos, setExportandoContatos] = useState(false);
 
   const filtered = turmas.filter((t) => {
     const matchSearch =
@@ -185,6 +188,44 @@ export default function Turmas() {
     );
   };
 
+  const handleExportarContatos = async () => {
+    if (!escolaAtivaId) return;
+    setExportandoContatos(true);
+    const { data, error } = await supabase
+      .from("matriculas")
+      .select("turma_id, alunos ( nome, status, responsavel_financeiro, telefone_responsavel, email_responsavel )")
+      .eq("escola_id", escolaAtivaId);
+    setExportandoContatos(false);
+    if (error) {
+      toast.error("Erro ao gerar relatório de contatos: " + error.message);
+      return;
+    }
+
+    const alunosPorTurma = new Map<string, { nome: string; responsavel_financeiro: string; telefone_responsavel: string | null; email_responsavel: string | null }[]>();
+    for (const m of (data ?? []) as any[]) {
+      if (!m.alunos || m.alunos.status !== "Ativo") continue;
+      const lista = alunosPorTurma.get(m.turma_id) ?? [];
+      lista.push({
+        nome: m.alunos.nome,
+        responsavel_financeiro: m.alunos.responsavel_financeiro,
+        telefone_responsavel: m.alunos.telefone_responsavel ? mascaraTelefone(m.alunos.telefone_responsavel) : null,
+        email_responsavel: m.alunos.email_responsavel,
+      });
+      alunosPorTurma.set(m.turma_id, lista);
+    }
+
+    exportarContatosPorTurmaPDF(
+      [...turmas]
+        .sort((a, b) => a.nome.localeCompare(b.nome))
+        .map((t) => ({
+          nome: t.nome,
+          turno: t.turno,
+          ano_letivo: t.ano_letivo,
+          alunos: (alunosPorTurma.get(t.id) ?? []).sort((a, b) => a.nome.localeCompare(b.nome)),
+        }))
+    );
+  };
+
   if (loading) {
     return (
       <div className="space-y-6">
@@ -202,10 +243,19 @@ export default function Turmas() {
           <h1 className="text-2xl font-bold text-foreground">Turmas</h1>
           <p className="text-sm text-muted-foreground">Gerencie turmas e ocupação de vagas</p>
         </div>
-        <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) resetForm(); }}>
-          <DialogTrigger asChild>
-            <Button disabled={!escolaAtivaId} onClick={() => resetForm()}><Plus className="h-4 w-4 mr-2" />Nova Turma</Button>
-          </DialogTrigger>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            disabled={!escolaAtivaId || exportandoContatos}
+            onClick={handleExportarContatos}
+          >
+            <Download className="h-4 w-4 mr-2" />
+            {exportandoContatos ? "Gerando..." : "Contatos por Turma (PDF)"}
+          </Button>
+          <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) resetForm(); }}>
+            <DialogTrigger asChild>
+              <Button disabled={!escolaAtivaId} onClick={() => resetForm()}><Plus className="h-4 w-4 mr-2" />Nova Turma</Button>
+            </DialogTrigger>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle>{editing ? "Editar Turma" : "Cadastrar Nova Turma"}</DialogTitle>
@@ -276,7 +326,8 @@ export default function Turmas() {
               </div>
             </form>
           </DialogContent>
-        </Dialog>
+          </Dialog>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
