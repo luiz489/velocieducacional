@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { dataBR } from "@/lib/utils";
-import { Search, Plus, MoreHorizontal, Filter, FileText, BookOpen, Pencil, GraduationCap, UserX } from "lucide-react";
+import { Search, Plus, MoreHorizontal, Filter, FileText, BookOpen, Pencil, GraduationCap, UserX, ScrollText } from "lucide-react";
 import { gerarFichaAluno, gerarBoletim } from "@/lib/relatorios";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -31,6 +32,7 @@ import { useEscolaAtiva } from "@/contexts/EscolaContext";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function Alunos() {
+  const navigate = useNavigate();
   const { alunos, turmas, loading, createAluno, updateAluno, inativarAluno, matricularAluno } = useAlunos();
   const { escolaAtivaId } = useEscolaAtiva();
   const [search, setSearch] = useState("");
@@ -248,6 +250,9 @@ export default function Alunos() {
                       </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => { setMatriculaAluno(aluno); setSelectedTurma(""); setMatriculaOpen(true); }}>
                         <GraduationCap className="h-4 w-4 mr-2" />Matrícula
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => navigate("/historico-escolar", { state: { alunoId: aluno.id } })}>
+                        <ScrollText className="h-4 w-4 mr-2" />Histórico Escolar
                       </DropdownMenuItem>
                       {aluno.status === "Ativo" && (
                         <DropdownMenuItem className="text-destructive" onClick={() => setInativarTarget(aluno)}>

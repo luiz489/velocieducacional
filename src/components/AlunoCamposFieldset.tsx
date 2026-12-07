@@ -41,6 +41,7 @@ export type AlunoCamposDefaultValues = {
   telefone_mae?: string | null;
   naturalidade_cidade?: string | null;
   naturalidade_uf?: string | null;
+  nacionalidade?: string | null;
   cor_raca?: string | null;
   hora_entrada?: string | null;
   hora_saida?: string | null;
@@ -311,11 +312,17 @@ export function AlunoCamposFieldset({
               </>
             )}
             {mostrarNaturalidade && (
-              <CampoUfCidade
-                labelCidade="Cidade de Naturalidade" labelUf="UF de Naturalidade"
-                nomeCidade="naturalidade_cidade" nomeUf="naturalidade_uf"
-                ufInicial={defaultValues?.naturalidade_uf} cidadeInicial={defaultValues?.naturalidade_cidade}
-              />
+              <>
+                <CampoUfCidade
+                  labelCidade="Cidade de Naturalidade" labelUf="UF de Naturalidade"
+                  nomeCidade="naturalidade_cidade" nomeUf="naturalidade_uf"
+                  ufInicial={defaultValues?.naturalidade_uf} cidadeInicial={defaultValues?.naturalidade_cidade}
+                />
+                <div>
+                  <Label htmlFor="nacionalidade">Nacionalidade</Label>
+                  <Input id="nacionalidade" name="nacionalidade" className="mt-1" defaultValue={defaultValues?.nacionalidade || "Brasileira"} />
+                </div>
+              </>
             )}
             {mostrarCorRaca && (
               <div>
@@ -494,6 +501,7 @@ export function lerAlunoCamposDeFormData(fd: FormData) {
     telefone_mae: (fd.get("telefone_mae") as string) || null,
     naturalidade_cidade: (fd.get("naturalidade_cidade") as string) || null,
     naturalidade_uf: (fd.get("naturalidade_uf") as string) || null,
+    nacionalidade: (fd.get("nacionalidade") as string) || "Brasileira",
     cor_raca: (fd.get("cor_raca") as string) || null,
     hora_entrada: (fd.get("hora_entrada") as string) || null,
     hora_saida: (fd.get("hora_saida") as string) || null,

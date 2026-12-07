@@ -30,6 +30,7 @@ export const ROTA_MODULO: Record<string, string> = {
   "/frequencia": "pedagogico",
   "/chamada": "pedagogico",
   "/periodos-letivos": "pedagogico",
+  "/historico-escolar": "pedagogico",
   "/ocorrencias": "ocorrencias",
   "/avisos": "comunicacao",
   "/avisos-whatsapp": "comunicacao",

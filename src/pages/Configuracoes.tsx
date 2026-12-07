@@ -771,7 +771,7 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("escolas")
-        .select("id, nome, razao_social, modelo_avaliacao, logo_url, cnpj, cidade, uf, endereco, cep, telefone, email, campos_matricula_visiveis, dia_faturamento_automatico, carteirinha_qr_url, carteirinha_validade_meses, assinatura_padrao_path, assinatura_padrao_cargo")
+        .select("id, nome, razao_social, modelo_avaliacao, logo_url, cnpj, cidade, uf, endereco, cep, telefone, email, campos_matricula_visiveis, dia_faturamento_automatico, carteirinha_qr_url, carteirinha_validade_meses, assinatura_padrao_path, assinatura_padrao_cargo, historico_orgao_regional, historico_ato_legal, historico_diretor_nome, historico_secretario_nome, historico_media_promocao")
         .eq("id", escolaId!)
         .single();
       if (error) throw error;
@@ -791,6 +791,12 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
   const [enviandoAssinatura, setEnviandoAssinatura] = useState(false);
   const [cargoAssinaturaPadrao, setCargoAssinaturaPadrao] = useState("Diretora");
   const [salvandoCargoAssinatura, setSalvandoCargoAssinatura] = useState(false);
+  const [historicoOrgaoRegional, setHistoricoOrgaoRegional] = useState("");
+  const [historicoAtoLegal, setHistoricoAtoLegal] = useState("");
+  const [historicoDiretorNome, setHistoricoDiretorNome] = useState("");
+  const [historicoSecretarioNome, setHistoricoSecretarioNome] = useState("");
+  const [historicoMediaPromocao, setHistoricoMediaPromocao] = useState("6.0");
+  const [salvandoHistorico, setSalvandoHistorico] = useState(false);
 
   useEffect(() => {
     if (escola) {
@@ -799,6 +805,11 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
       setCarteirinhaQr((escola as any).carteirinha_qr_url ?? "");
       setCarteirinhaValidade(String((escola as any).carteirinha_validade_meses ?? 12));
       setCargoAssinaturaPadrao((escola as any).assinatura_padrao_cargo ?? "Diretora");
+      setHistoricoOrgaoRegional((escola as any).historico_orgao_regional ?? "");
+      setHistoricoAtoLegal((escola as any).historico_ato_legal ?? "");
+      setHistoricoDiretorNome((escola as any).historico_diretor_nome ?? "");
+      setHistoricoSecretarioNome((escola as any).historico_secretario_nome ?? "");
+      setHistoricoMediaPromocao(String((escola as any).historico_media_promocao ?? 6.0));
     }
   }, [escola]);
 
@@ -1006,6 +1017,30 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
     qc.invalidateQueries({ queryKey: ["escola-parametros", escolaId] });
   };
 
+  const salvarDadosHistoricoEscolar = async () => {
+    if (!escolaId) return;
+    const media = Number(historicoMediaPromocao.replace(",", "."));
+    if (!Number.isFinite(media) || media < 0 || media > 10) {
+      toast.error("A média para promoção deve ser um número entre 0 e 10.");
+      return;
+    }
+    setSalvandoHistorico(true);
+    const { error } = await supabase
+      .from("escolas")
+      .update({
+        historico_orgao_regional: historicoOrgaoRegional.trim() || null,
+        historico_ato_legal: historicoAtoLegal.trim() || null,
+        historico_diretor_nome: historicoDiretorNome.trim() || null,
+        historico_secretario_nome: historicoSecretarioNome.trim() || null,
+        historico_media_promocao: media,
+      })
+      .eq("id", escolaId);
+    setSalvandoHistorico(false);
+    if (error) { toast.error("Erro ao salvar: " + error.message); return; }
+    toast.success("Dados do Histórico Escolar salvos.");
+    qc.invalidateQueries({ queryKey: ["escola-parametros", escolaId] });
+  };
+
   return (
     <div className="space-y-4">
       <Card>
@@ -1198,6 +1233,75 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
               Salvar
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Dados para o Histórico Escolar</CardTitle>
+          <CardDescription>
+            Texto institucional fixo que entra no cabeçalho e no rodapé do Histórico Escolar oficial.
+            Preenche uma vez; o documento de cada aluno usa esses mesmos dados.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div>
+            <Label htmlFor="historico-orgao-regional">Diretoria/Órgão regional de ensino</Label>
+            <Input
+              id="historico-orgao-regional"
+              className="mt-1"
+              placeholder="Ex: Diretoria de Ensino da Região de Barretos"
+              value={historicoOrgaoRegional}
+              onChange={(e) => setHistoricoOrgaoRegional(e.target.value)}
+              maxLength={160}
+            />
+          </div>
+          <div>
+            <Label htmlFor="historico-ato-legal">Ato legal de criação da escola</Label>
+            <Input
+              id="historico-ato-legal"
+              className="mt-1"
+              placeholder="Ex: Ato Legal de criação: Portaria 2019/23936 DE 4/12/2019."
+              value={historicoAtoLegal}
+              onChange={(e) => setHistoricoAtoLegal(e.target.value)}
+              maxLength={300}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="historico-diretor-nome">Nome do(a) diretor(a)</Label>
+              <Input
+                id="historico-diretor-nome"
+                className="mt-1"
+                value={historicoDiretorNome}
+                onChange={(e) => setHistoricoDiretorNome(e.target.value)}
+                maxLength={160}
+              />
+            </div>
+            <div>
+              <Label htmlFor="historico-secretario-nome">Nome do(a) secretário(a) de escola</Label>
+              <Input
+                id="historico-secretario-nome"
+                className="mt-1"
+                value={historicoSecretarioNome}
+                onChange={(e) => setHistoricoSecretarioNome(e.target.value)}
+                maxLength={160}
+              />
+            </div>
+          </div>
+          <div className="max-w-xs">
+            <Label htmlFor="historico-media-promocao">Média para promoção</Label>
+            <Input
+              id="historico-media-promocao"
+              className="mt-1"
+              value={historicoMediaPromocao}
+              onChange={(e) => setHistoricoMediaPromocao(e.target.value)}
+              maxLength={4}
+            />
+          </div>
+          <Button type="button" variant="outline" disabled={salvandoHistorico} onClick={salvarDadosHistoricoEscolar}>
+            Salvar
+          </Button>
         </CardContent>
       </Card>
 

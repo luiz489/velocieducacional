@@ -17,6 +17,7 @@ import FinanceiroPage from "@/pages/Financeiro";
 import CentralFaturamento from "@/pages/CentralFaturamento";
 import ParametrizacoesFinanceiras from "@/pages/ParametrizacoesFinanceiras";
 import Pedagogico from "@/pages/Pedagogico";
+import HistoricoEscolar from "@/pages/HistoricoEscolar";
 import Chamada from "@/pages/Chamada";
 import PeriodosLetivos from "@/pages/PeriodosLetivos";
 import Ocorrencias from "@/pages/Ocorrencias";
@@ -122,6 +123,7 @@ function ProtectedRoutes() {
         <Route path="/contratos" element={<Contratos />} />
         <Route path="/compras" element={<Compras />} />
         <Route path="/notas" element={<Pedagogico />} />
+        <Route path="/historico-escolar" element={<HistoricoEscolar />} />
         <Route path="/chamada" element={<Chamada />} />
         <Route path="/periodos-letivos" element={<PeriodosLetivos />} />
         <Route path="/ocorrencias" element={<Ocorrencias />} />

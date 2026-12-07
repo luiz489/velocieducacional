@@ -33,6 +33,7 @@ import {
   ListChecks,
   ShieldQuestion,
   UserRoundCheck,
+  ScrollText,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
@@ -113,6 +114,7 @@ const menuGroups = [
       { title: "Chamada", url: "/chamada", icon: UserCheck },
       { title: "Frequência", url: "/notas?tab=frequencia", icon: UserCheck },
       { title: "Ocorrências", url: "/ocorrencias", icon: AlertTriangle },
+      { title: "Histórico Escolar", url: "/historico-escolar", icon: ScrollText },
     ],
   },
   {
