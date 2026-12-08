@@ -164,14 +164,26 @@ export default function Suporte() {
 
   return (
     <div className="flex h-full flex-col">
-      <div className="border-b px-6 py-4">
-        <h1 className="flex items-center gap-2 text-xl font-bold text-foreground">
-          <HelpCircle className="h-5 w-5 text-primary" />
-          Central de Suporte
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Pergunte "como eu faço" qualquer coisa no sistema e a IA te mostra o passo a passo.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b px-6 py-4">
+        <div>
+          <h1 className="flex items-center gap-2 text-xl font-bold text-foreground">
+            <HelpCircle className="h-5 w-5 text-primary" />
+            Central de Suporte
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            Pergunte "como eu faço" qualquer coisa no sistema e a IA te mostra o passo a passo.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => abrirSolicitacao("chamado")}>
+            <LifeBuoy className="h-4 w-4" />
+            Abrir chamado
+          </Button>
+          <Button variant="outline" size="sm" className="gap-1.5" onClick={() => abrirSolicitacao("melhoria")}>
+            <Lightbulb className="h-4 w-4" />
+            Sugerir melhoria
+          </Button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto px-6 py-6">
@@ -270,21 +282,9 @@ export default function Suporte() {
             <Send className="h-4 w-4" />
           </Button>
         </div>
-        <p className="mx-auto mt-2 flex max-w-2xl flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-center text-xs text-muted-foreground">
-          <span>A IA responde com base no manual do sistema. Não encontrou o que precisava?</span>
-          <button
-            className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
-            onClick={() => abrirSolicitacao("chamado")}
-          >
-            <LifeBuoy className="h-3 w-3" /> Abrir chamado
-          </button>
-          <span>ou</span>
-          <button
-            className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
-            onClick={() => abrirSolicitacao("melhoria")}
-          >
-            <Lightbulb className="h-3 w-3" /> Sugerir melhoria
-          </button>
+        <p className="mx-auto mt-2 max-w-2xl text-center text-xs text-muted-foreground">
+          A IA responde com base no manual do sistema. Para problemas específicos da sua escola, fale com o
+          suporte humano.
         </p>
       </div>
 
