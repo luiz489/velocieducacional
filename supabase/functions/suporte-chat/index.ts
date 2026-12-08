@@ -113,24 +113,37 @@ Deno.serve(async (req: Request) => {
       });
 
     let resp: Response | null = null;
-    let ultimoErro = "";
+    const errosPorModelo: string[] = [];
     for (const modelo of MODELOS_CANDIDATOS) {
       resp = await chamarGemini(modelo);
       if (resp.ok) break;
-      ultimoErro = `[${modelo}] ${resp.status}: ${(await resp.text()).slice(0, 300)}`;
+      errosPorModelo.push(`[${modelo}] ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
       // 503/429 = sobrecarga/limite temporário do modelo; 404 = modelo não existe mais.
       // Em qualquer um desses casos vale a pena tentar o próximo da lista.
     }
 
     if (!resp || !resp.ok) {
+      // Se TODOS os modelos falharam do mesmo jeito, é mais provável que seja um problema da
+      // chave/conta do que "alta demanda" em 4 modelos ao mesmo tempo — lista os modelos que essa
+      // chave realmente pode usar, pra diagnosticar sem precisar de outro deploy.
+      let diagnostico = "";
+      try {
+        const listaResp = await fetch(`${GEMINI_BASE}?key=${GEMINI_API_KEY}`);
+        const listaTexto = await listaResp.text();
+        diagnostico = ` | ListModels(${listaResp.status}): ${listaTexto.slice(0, 600)}`;
+      } catch (e) {
+        diagnostico = ` | ListModels falhou: ${String(e)}`;
+      }
+
+      const erroCompleto = errosPorModelo.join(" / ") + diagnostico;
       await admin.from("suporte_perguntas").insert({
         escola_id: escolaId,
         usuario_id: usuario.id,
         usuario_nome: usuarioNome,
         pergunta,
-        erro: ultimoErro.slice(0, 2000) || "nenhum modelo respondeu",
+        erro: erroCompleto.slice(0, 4000) || "nenhum modelo respondeu",
       });
-      console.error("Erro Gemini (todos os modelos falharam):", ultimoErro);
+      console.error("Erro Gemini (todos os modelos falharam):", erroCompleto);
       return json({ error: "Não consegui falar com a IA agora. Tente novamente em instantes." }, 502);
     }
 
