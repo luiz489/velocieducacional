@@ -16,13 +16,14 @@ const json = (corpo: unknown, status = 200) =>
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-// gemini-2.0-flash foi descontinuado (dez/2026) e o sucessor indicado, gemini-3.8-flash, tem
-// ficado sobrecarregado (503) no free tier. Lista de modelos tentados em ordem até um responder.
+// gemini-2.0-flash e gemini-2.5-flash foram descontinuados (dez/2026); o gemini-3.8-flash (sucessor
+// atual) costuma voltar 503 "alta demanda" no free tier. gemini-3.5-flash-lite é o modelo que a
+// própria API do Google indicou como substituto estável quando o 2.5-flash parou de funcionar.
 const MODELOS_CANDIDATOS = [
   "gemini-3.8-flash",
-  "gemini-3.8-flash-lite",
-  "gemini-2.5-flash",
+  "gemini-3.5-flash-lite",
   "gemini-flash-latest",
+  "gemini-flash-lite-latest",
 ];
 
 const SYSTEM_PROMPT = `Você é o assistente de suporte do "Veloci Educacional", um sistema (ERP) de gestão
@@ -129,8 +130,16 @@ Deno.serve(async (req: Request) => {
       let diagnostico = "";
       try {
         const listaResp = await fetch(`${GEMINI_BASE}?key=${GEMINI_API_KEY}`);
-        const listaTexto = await listaResp.text();
-        diagnostico = ` | ListModels(${listaResp.status}): ${listaTexto.slice(0, 600)}`;
+        const listaJson = await listaResp.json();
+        const nomes = Array.isArray(listaJson?.models)
+          ? listaJson.models
+              .filter((m: { supportedGenerationMethods?: string[] }) =>
+                m.supportedGenerationMethods?.includes("generateContent")
+              )
+              .map((m: { name?: string }) => m.name)
+              .join(", ")
+          : JSON.stringify(listaJson).slice(0, 500);
+        diagnostico = ` | Modelos com generateContent disponíveis para essa chave: ${nomes}`;
       } catch (e) {
         diagnostico = ` | ListModels falhou: ${String(e)}`;
       }
@@ -141,7 +150,7 @@ Deno.serve(async (req: Request) => {
         usuario_id: usuario.id,
         usuario_nome: usuarioNome,
         pergunta,
-        erro: erroCompleto.slice(0, 4000) || "nenhum modelo respondeu",
+        erro: erroCompleto.slice(0, 8000) || "nenhum modelo respondeu",
       });
       console.error("Erro Gemini (todos os modelos falharam):", erroCompleto);
       return json({ error: "Não consegui falar com a IA agora. Tente novamente em instantes." }, 502);
