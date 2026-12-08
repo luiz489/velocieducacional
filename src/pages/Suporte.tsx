@@ -1,17 +1,45 @@
 import { useRef, useState, useEffect, type KeyboardEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
+} from "@/components/ui/sheet";
 import { toast } from "sonner";
-import { HelpCircle, Send, Sparkles, Loader2, LifeBuoy, Lightbulb } from "lucide-react";
+import { HelpCircle, Send, Sparkles, Loader2, LifeBuoy, Lightbulb, ListChecks } from "lucide-react";
 
 type TipoSolicitacao = "chamado" | "melhoria";
+type StatusChamado = "aberto" | "em_andamento" | "resolvido";
+
+type ChamadoEscola = {
+  id: string;
+  tipo: TipoSolicitacao;
+  descricao: string;
+  status: StatusChamado;
+  resposta_admin: string | null;
+  usuario_nome: string | null;
+  created_at: string;
+};
+
+const STATUS_LABEL: Record<StatusChamado, string> = {
+  aberto: "Aberto",
+  em_andamento: "Em andamento",
+  resolvido: "Resolvido",
+};
+
+const STATUS_VARIANT: Record<StatusChamado, "default" | "secondary" | "outline"> = {
+  aberto: "default",
+  em_andamento: "secondary",
+  resolvido: "outline",
+};
 
 type Mensagem = { id: string; role: "user" | "assistant"; conteudo: string };
 
@@ -80,6 +108,7 @@ function TextoResposta({ texto }: { texto: string }) {
 export default function Suporte() {
   const { escolaAtivaId } = useEscolaAtiva();
   const { user } = useAuth();
+  const qc = useQueryClient();
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
   const [pergunta, setPergunta] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -89,6 +118,23 @@ export default function Suporte() {
   const [solicitacao, setSolicitacao] = useState<{ tipo: TipoSolicitacao; perguntaOrigem: string } | null>(null);
   const [descricaoSolicitacao, setDescricaoSolicitacao] = useState("");
   const [enviandoSolicitacao, setEnviandoSolicitacao] = useState(false);
+  const [mostrarChamados, setMostrarChamados] = useState(false);
+
+  const { data: chamadosEscola, isLoading: carregandoChamados } = useQuery({
+    queryKey: ["chamados-escola", escolaAtivaId],
+    enabled: !!escolaAtivaId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("suporte_chamados")
+        .select("id, tipo, descricao, status, resposta_admin, usuario_nome, created_at")
+        .eq("escola_id", escolaAtivaId)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data as unknown as ChamadoEscola[];
+    },
+  });
+
+  const abertosCount = (chamadosEscola ?? []).filter((c) => c.status !== "resolvido").length;
 
   const abrirSolicitacao = (tipo: TipoSolicitacao, perguntaOrigem = "") => {
     setSolicitacao({ tipo, perguntaOrigem });
@@ -113,6 +159,7 @@ export default function Suporte() {
         solicitacao.tipo === "chamado" ? "Chamado aberto! Vamos olhar com atenção." : "Sugestão enviada, obrigado!"
       );
       setSolicitacao(null);
+      qc.invalidateQueries({ queryKey: ["chamados-escola", escolaAtivaId] });
     } catch {
       toast.error("Não consegui enviar agora. Tente novamente em um instante.");
     } finally {
@@ -175,6 +222,11 @@ export default function Suporte() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Button variant="ghost" size="sm" className="gap-1.5" onClick={() => setMostrarChamados(true)}>
+            <ListChecks className="h-4 w-4" />
+            Meus chamados
+            {abertosCount > 0 && <Badge variant="secondary" className="ml-1">{abertosCount}</Badge>}
+          </Button>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => abrirSolicitacao("chamado")}>
             <LifeBuoy className="h-4 w-4" />
             Abrir chamado
@@ -320,6 +372,52 @@ export default function Suporte() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Sheet open={mostrarChamados} onOpenChange={setMostrarChamados}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Chamados e sugestões da escola</SheetTitle>
+            <SheetDescription>
+              Tudo que foi aberto ou sugerido por aqui, de qualquer pessoa da escola.
+            </SheetDescription>
+          </SheetHeader>
+
+          <div className="mt-4 space-y-3">
+            {carregandoChamados && (
+              <p className="text-sm text-muted-foreground">Carregando…</p>
+            )}
+            {!carregandoChamados && !chamadosEscola?.length && (
+              <p className="text-sm text-muted-foreground">Nenhum chamado ou sugestão aberto ainda.</p>
+            )}
+            {chamadosEscola?.map((c) => (
+              <Card key={c.id} className="p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    {c.tipo === "chamado" ? (
+                      <LifeBuoy className="h-3.5 w-3.5 text-destructive" />
+                    ) : (
+                      <Lightbulb className="h-3.5 w-3.5 text-amber-500" />
+                    )}
+                    {c.tipo === "chamado" ? "Chamado" : "Sugestão"}
+                  </div>
+                  <Badge variant={STATUS_VARIANT[c.status]}>{STATUS_LABEL[c.status]}</Badge>
+                </div>
+                <p className="mt-1.5 text-sm leading-relaxed">{c.descricao}</p>
+                {c.resposta_admin && (
+                  <div className="mt-2 rounded-md bg-muted/50 p-2 text-xs">
+                    <span className="font-medium">Resposta: </span>
+                    {c.resposta_admin}
+                  </div>
+                )}
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {c.usuario_nome ?? "Alguém da escola"} ·{" "}
+                  {new Date(c.created_at).toLocaleDateString("pt-BR")}
+                </p>
+              </Card>
+            ))}
+          </div>
+        </SheetContent>
+      </Sheet>
     </div>
   );
 }
