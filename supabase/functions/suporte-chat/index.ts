@@ -15,8 +15,15 @@ const json = (corpo: unknown, status = 200) =>
   new Response(JSON.stringify(corpo), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
-const GEMINI_URL =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
+const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+// gemini-2.0-flash foi descontinuado (dez/2026) e o sucessor indicado, gemini-3.8-flash, tem
+// ficado sobrecarregado (503) no free tier. Lista de modelos tentados em ordem até um responder.
+const MODELOS_CANDIDATOS = [
+  "gemini-3.8-flash",
+  "gemini-3.8-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-flash-latest",
+];
 
 const SYSTEM_PROMPT = `Você é o assistente de suporte do "Veloci Educacional", um sistema (ERP) de gestão
 escolar usado pela secretaria, financeiro, RH, coordenação pedagógica e professores de uma escola.
@@ -94,8 +101,8 @@ Deno.serve(async (req: Request) => {
       { role: "user", parts: [{ text: pergunta }] },
     ];
 
-    const chamarGemini = () =>
-      fetch(`${GEMINI_URL}?key=${GEMINI_API_KEY}`, {
+    const chamarGemini = (modelo: string) =>
+      fetch(`${GEMINI_BASE}/${modelo}:generateContent?key=${GEMINI_API_KEY}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -105,24 +112,25 @@ Deno.serve(async (req: Request) => {
         }),
       });
 
-    let resp = await chamarGemini();
-    // O modelo gratuito costuma ficar sobrecarregado (503) em picos de demanda — uma segunda
-    // tentativa rápida resolve a maioria dos casos sem expor o erro ao usuário.
-    if (!resp.ok && (resp.status === 503 || resp.status === 429)) {
-      await new Promise((r) => setTimeout(r, 1200));
-      resp = await chamarGemini();
+    let resp: Response | null = null;
+    let ultimoErro = "";
+    for (const modelo of MODELOS_CANDIDATOS) {
+      resp = await chamarGemini(modelo);
+      if (resp.ok) break;
+      ultimoErro = `[${modelo}] ${resp.status}: ${(await resp.text()).slice(0, 300)}`;
+      // 503/429 = sobrecarga/limite temporário do modelo; 404 = modelo não existe mais.
+      // Em qualquer um desses casos vale a pena tentar o próximo da lista.
     }
 
-    if (!resp.ok) {
-      const erroTexto = await resp.text();
+    if (!resp || !resp.ok) {
       await admin.from("suporte_perguntas").insert({
         escola_id: escolaId,
         usuario_id: usuario.id,
         usuario_nome: usuarioNome,
         pergunta,
-        erro: erroTexto.slice(0, 2000),
+        erro: ultimoErro.slice(0, 2000) || "nenhum modelo respondeu",
       });
-      console.error("Erro Gemini:", resp.status, erroTexto.slice(0, 500));
+      console.error("Erro Gemini (todos os modelos falharam):", ultimoErro);
       return json({ error: "Não consegui falar com a IA agora. Tente novamente em instantes." }, 502);
     }
 
