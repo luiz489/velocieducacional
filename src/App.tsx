@@ -68,6 +68,7 @@ import Faturamento from "@/pages/plataforma/Faturamento";
 import Planos from "@/pages/plataforma/Planos";
 import Orcamentos from "@/pages/plataforma/Orcamentos";
 import ContratosSaas from "@/pages/plataforma/ContratosSaas";
+import ChamadosSuporte from "@/pages/plataforma/ChamadosSuporte";
 import { EscolaProvider } from "@/contexts/EscolaContext";
 
 const queryClient = new QueryClient();
@@ -198,6 +199,7 @@ const App = () => (
               <Route path="orcamentos" element={<Orcamentos />} />
               <Route path="contratos" element={<ContratosSaas />} />
               <Route path="faturamento" element={<Faturamento />} />
+              <Route path="chamados" element={<ChamadosSuporte />} />
             </Route>
             <Route path="/*" element={<ProtectedRoutes />} />
           </Routes>

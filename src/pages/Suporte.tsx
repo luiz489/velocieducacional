@@ -1,11 +1,17 @@
 import { useRef, useState, useEffect, type KeyboardEvent } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
+import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
+} from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { HelpCircle, Send, Sparkles, Loader2 } from "lucide-react";
+import { HelpCircle, Send, Sparkles, Loader2, LifeBuoy, Lightbulb } from "lucide-react";
+
+type TipoSolicitacao = "chamado" | "melhoria";
 
 type Mensagem = { id: string; role: "user" | "assistant"; conteudo: string };
 
@@ -73,11 +79,46 @@ function TextoResposta({ texto }: { texto: string }) {
 
 export default function Suporte() {
   const { escolaAtivaId } = useEscolaAtiva();
+  const { user } = useAuth();
   const [mensagens, setMensagens] = useState<Mensagem[]>([]);
   const [pergunta, setPergunta] = useState("");
   const [enviando, setEnviando] = useState(false);
   const fimRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  const [solicitacao, setSolicitacao] = useState<{ tipo: TipoSolicitacao; perguntaOrigem: string } | null>(null);
+  const [descricaoSolicitacao, setDescricaoSolicitacao] = useState("");
+  const [enviandoSolicitacao, setEnviandoSolicitacao] = useState(false);
+
+  const abrirSolicitacao = (tipo: TipoSolicitacao, perguntaOrigem = "") => {
+    setSolicitacao({ tipo, perguntaOrigem });
+    setDescricaoSolicitacao("");
+  };
+
+  const enviarSolicitacao = async () => {
+    if (!solicitacao || !descricaoSolicitacao.trim() || !user) return;
+    setEnviandoSolicitacao(true);
+    try {
+      const { error } = await supabase.from("suporte_chamados").insert({
+        escola_id: escolaAtivaId,
+        usuario_id: user.id,
+        usuario_nome: (user.user_metadata?.full_name as string | undefined) ?? user.email ?? null,
+        usuario_email: user.email,
+        tipo: solicitacao.tipo,
+        descricao: descricaoSolicitacao.trim(),
+        pergunta_origem: solicitacao.perguntaOrigem || null,
+      });
+      if (error) throw error;
+      toast.success(
+        solicitacao.tipo === "chamado" ? "Chamado aberto! Vamos olhar com atenção." : "Sugestão enviada, obrigado!"
+      );
+      setSolicitacao(null);
+    } catch {
+      toast.error("Não consegui enviar agora. Tente novamente em um instante.");
+    } finally {
+      setEnviandoSolicitacao(false);
+    }
+  };
 
   useEffect(() => {
     fimRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -167,8 +208,8 @@ export default function Suporte() {
           </div>
         ) : (
           <div className="mx-auto flex max-w-2xl flex-col gap-4">
-            {mensagens.map((m) => (
-              <div key={m.id} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
+            {mensagens.map((m, i) => (
+              <div key={m.id} className={m.role === "user" ? "flex justify-end" : "flex flex-col items-start gap-1.5"}>
                 <Card
                   className={
                     m.role === "user"
@@ -182,6 +223,23 @@ export default function Suporte() {
                     <p className="text-sm leading-relaxed">{m.conteudo}</p>
                   )}
                 </Card>
+                {m.role === "assistant" && (
+                  <div className="flex gap-3 pl-1 text-xs text-muted-foreground">
+                    <span>Isso não resolveu?</span>
+                    <button
+                      className="underline-offset-2 hover:underline hover:text-primary"
+                      onClick={() => abrirSolicitacao("chamado", mensagens[i - 1]?.conteudo ?? "")}
+                    >
+                      Abrir chamado
+                    </button>
+                    <button
+                      className="underline-offset-2 hover:underline hover:text-primary"
+                      onClick={() => abrirSolicitacao("melhoria", mensagens[i - 1]?.conteudo ?? "")}
+                    >
+                      Sugerir melhoria
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
             {enviando && (
@@ -212,11 +270,56 @@ export default function Suporte() {
             <Send className="h-4 w-4" />
           </Button>
         </div>
-        <p className="mx-auto mt-2 max-w-2xl text-center text-xs text-muted-foreground">
-          A IA responde com base no manual do sistema. Para problemas específicos da sua escola, fale com o
-          suporte humano.
+        <p className="mx-auto mt-2 flex max-w-2xl flex-wrap items-center justify-center gap-x-1.5 gap-y-1 text-center text-xs text-muted-foreground">
+          <span>A IA responde com base no manual do sistema. Não encontrou o que precisava?</span>
+          <button
+            className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
+            onClick={() => abrirSolicitacao("chamado")}
+          >
+            <LifeBuoy className="h-3 w-3" /> Abrir chamado
+          </button>
+          <span>ou</span>
+          <button
+            className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline"
+            onClick={() => abrirSolicitacao("melhoria")}
+          >
+            <Lightbulb className="h-3 w-3" /> Sugerir melhoria
+          </button>
         </p>
       </div>
+
+      <Dialog open={!!solicitacao} onOpenChange={(open) => !open && setSolicitacao(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {solicitacao?.tipo === "chamado" ? "Abrir chamado" : "Sugerir melhoria"}
+            </DialogTitle>
+            <DialogDescription>
+              {solicitacao?.tipo === "chamado"
+                ? "Descreva o que não funcionou ou o que você precisava fazer. Nossa equipe vai olhar com atenção."
+                : "Conte sua ideia de melhoria para o sistema. Toda sugestão ajuda a gente a evoluir."}
+            </DialogDescription>
+          </DialogHeader>
+          <Textarea
+            value={descricaoSolicitacao}
+            onChange={(e) => setDescricaoSolicitacao(e.target.value)}
+            placeholder={
+              solicitacao?.tipo === "chamado"
+                ? "Ex: Tentei registrar um boleto e deu um erro..."
+                : "Ex: Seria útil se a tela de Turmas também mostrasse..."
+            }
+            className="min-h-[120px]"
+          />
+          <DialogFooter>
+            <Button
+              onClick={enviarSolicitacao}
+              disabled={!descricaoSolicitacao.trim() || enviandoSolicitacao}
+            >
+              {enviandoSolicitacao ? "Enviando..." : "Enviar"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

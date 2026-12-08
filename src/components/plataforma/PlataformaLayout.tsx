@@ -1,5 +1,5 @@
 import { Navigate, NavLink as RouterNavLink, Outlet } from "react-router-dom";
-import { BarChart3, Building2, LogOut, Receipt, ShieldAlert, ArrowLeftRight, Layers, FileText, FileSignature } from "lucide-react";
+import { BarChart3, Building2, LogOut, Receipt, ShieldAlert, ArrowLeftRight, Layers, FileText, FileSignature, LifeBuoy } from "lucide-react";
 import { useSuperadmin } from "@/hooks/useSuperadmin";
 import { useAuth } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,7 @@ const navItems = [
   { title: "Orçamentos", url: "/plataforma/orcamentos", icon: FileText, end: false },
   { title: "Contratos", url: "/plataforma/contratos", icon: FileSignature, end: false },
   { title: "Faturamento", url: "/plataforma/faturamento", icon: Receipt, end: false },
+  { title: "Chamados", url: "/plataforma/chamados", icon: LifeBuoy, end: false },
 ];
 
 export function PlataformaLayout() {
