@@ -94,15 +94,24 @@ Deno.serve(async (req: Request) => {
       { role: "user", parts: [{ text: pergunta }] },
     ];
 
-    const resp = await fetch(`${GEMINI_URL}?key=${GEMINI_API_KEY}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents,
-        generationConfig: { temperature: 0.2, maxOutputTokens: 1024 },
-      }),
-    });
+    const chamarGemini = () =>
+      fetch(`${GEMINI_URL}?key=${GEMINI_API_KEY}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents,
+          generationConfig: { temperature: 0.2, maxOutputTokens: 1024 },
+        }),
+      });
+
+    let resp = await chamarGemini();
+    // O modelo gratuito costuma ficar sobrecarregado (503) em picos de demanda — uma segunda
+    // tentativa rápida resolve a maioria dos casos sem expor o erro ao usuário.
+    if (!resp.ok && (resp.status === 503 || resp.status === 429)) {
+      await new Promise((r) => setTimeout(r, 1200));
+      resp = await chamarGemini();
+    }
 
     if (!resp.ok) {
       const erroTexto = await resp.text();
