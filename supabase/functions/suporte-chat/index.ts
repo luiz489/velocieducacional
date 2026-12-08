@@ -16,7 +16,7 @@ const json = (corpo: unknown, status = 200) =>
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
 const GEMINI_URL =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent";
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent";
 
 const SYSTEM_PROMPT = `Você é o assistente de suporte do "Veloci Educacional", um sistema (ERP) de gestão
 escolar usado pela secretaria, financeiro, RH, coordenação pedagógica e professores de uma escola.
