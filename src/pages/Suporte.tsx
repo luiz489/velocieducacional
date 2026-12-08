@@ -14,7 +14,7 @@ import {
   Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription,
 } from "@/components/ui/sheet";
 import { toast } from "sonner";
-import { HelpCircle, Send, Sparkles, Loader2, LifeBuoy, Lightbulb, ListChecks } from "lucide-react";
+import { HelpCircle, Send, Sparkles, Loader2, LifeBuoy, Lightbulb, ListChecks, Paperclip, X, FileText } from "lucide-react";
 
 type TipoSolicitacao = "chamado" | "melhoria";
 type StatusChamado = "aberto" | "em_andamento" | "resolvido";
@@ -27,7 +27,21 @@ type ChamadoEscola = {
   resposta_admin: string | null;
   usuario_nome: string | null;
   created_at: string;
+  anexos: string[] | null;
 };
+
+function nomeAnexo(caminho: string) {
+  return caminho.split("/").pop() ?? caminho;
+}
+
+async function abrirAnexo(caminho: string) {
+  const { data, error } = await supabase.storage.from("suporte-anexos").createSignedUrl(caminho, 300);
+  if (error || !data) {
+    toast.error("Não consegui abrir esse anexo.");
+    return;
+  }
+  window.open(data.signedUrl, "_blank");
+}
 
 const STATUS_LABEL: Record<StatusChamado, string> = {
   aberto: "Aberto",
@@ -117,8 +131,25 @@ export default function Suporte() {
 
   const [solicitacao, setSolicitacao] = useState<{ tipo: TipoSolicitacao; perguntaOrigem: string } | null>(null);
   const [descricaoSolicitacao, setDescricaoSolicitacao] = useState("");
+  const [arquivosSolicitacao, setArquivosSolicitacao] = useState<File[]>([]);
   const [enviandoSolicitacao, setEnviandoSolicitacao] = useState(false);
   const [mostrarChamados, setMostrarChamados] = useState(false);
+  const arquivoInputRef = useRef<HTMLInputElement>(null);
+
+  const MAX_ANEXOS = 3;
+  const MAX_TAMANHO_MB = 10;
+
+  const adicionarArquivos = (lista: FileList | null) => {
+    if (!lista) return;
+    const novos = Array.from(lista).filter((f) => {
+      if (f.size > MAX_TAMANHO_MB * 1024 * 1024) {
+        toast.error(`"${f.name}" passa de ${MAX_TAMANHO_MB}MB.`);
+        return false;
+      }
+      return true;
+    });
+    setArquivosSolicitacao((prev) => [...prev, ...novos].slice(0, MAX_ANEXOS));
+  };
 
   const { data: chamadosEscola, isLoading: carregandoChamados } = useQuery({
     queryKey: ["chamados-escola", escolaAtivaId],
@@ -126,7 +157,7 @@ export default function Suporte() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("suporte_chamados")
-        .select("id, tipo, descricao, status, resposta_admin, usuario_nome, created_at")
+        .select("id, tipo, descricao, status, resposta_admin, usuario_nome, created_at, anexos")
         .eq("escola_id", escolaAtivaId)
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -139,13 +170,16 @@ export default function Suporte() {
   const abrirSolicitacao = (tipo: TipoSolicitacao, perguntaOrigem = "") => {
     setSolicitacao({ tipo, perguntaOrigem });
     setDescricaoSolicitacao("");
+    setArquivosSolicitacao([]);
   };
 
   const enviarSolicitacao = async () => {
     if (!solicitacao || !descricaoSolicitacao.trim() || !user) return;
     setEnviandoSolicitacao(true);
     try {
+      const chamadoId = crypto.randomUUID();
       const { error } = await supabase.from("suporte_chamados").insert({
+        id: chamadoId,
         escola_id: escolaAtivaId,
         usuario_id: user.id,
         usuario_nome: (user.user_metadata?.full_name as string | undefined) ?? user.email ?? null,
@@ -155,6 +189,26 @@ export default function Suporte() {
         pergunta_origem: solicitacao.perguntaOrigem || null,
       });
       if (error) throw error;
+
+      if (arquivosSolicitacao.length > 0 && escolaAtivaId) {
+        const caminhos: string[] = [];
+        for (const arquivo of arquivosSolicitacao) {
+          const nomeLimpo = arquivo.name
+            .normalize("NFD").replace(/[̀-ͯ]/g, "")
+            .replace(/[^a-zA-Z0-9._-]/g, "_");
+          const caminho = `${escolaAtivaId}/${chamadoId}/${Date.now()}-${nomeLimpo}`;
+          const { error: errUpload } = await supabase.storage.from("suporte-anexos").upload(caminho, arquivo);
+          if (errUpload) {
+            toast.error(`Não consegui anexar "${arquivo.name}", mas o resto foi enviado.`);
+            continue;
+          }
+          caminhos.push(caminho);
+        }
+        if (caminhos.length > 0) {
+          await supabase.from("suporte_chamados").update({ anexos: caminhos }).eq("id", chamadoId);
+        }
+      }
+
       toast.success(
         solicitacao.tipo === "chamado" ? "Chamado aberto! Vamos olhar com atenção." : "Sugestão enviada, obrigado!"
       );
@@ -362,6 +416,46 @@ export default function Suporte() {
             }
             className="min-h-[120px]"
           />
+
+          <div className="space-y-2">
+            <input
+              ref={arquivoInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                adicionarArquivos(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => arquivoInputRef.current?.click()}
+              disabled={arquivosSolicitacao.length >= MAX_ANEXOS}
+            >
+              <Paperclip className="h-3.5 w-3.5" />
+              Anexar arquivo
+            </Button>
+            {arquivosSolicitacao.length > 0 && (
+              <ul className="space-y-1">
+                {arquivosSolicitacao.map((f, i) => (
+                  <li key={i} className="flex items-center justify-between rounded-md border px-2 py-1 text-xs">
+                    <span className="flex items-center gap-1.5 truncate">
+                      <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      {f.name}
+                    </span>
+                    <button onClick={() => setArquivosSolicitacao((prev) => prev.filter((_, j) => j !== i))}>
+                      <X className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs text-muted-foreground">Até {MAX_ANEXOS} arquivos, {MAX_TAMANHO_MB}MB cada.</p>
+          </div>
+
           <DialogFooter>
             <Button
               onClick={enviarSolicitacao}
@@ -403,6 +497,20 @@ export default function Suporte() {
                   <Badge variant={STATUS_VARIANT[c.status]}>{STATUS_LABEL[c.status]}</Badge>
                 </div>
                 <p className="mt-1.5 text-sm leading-relaxed">{c.descricao}</p>
+                {!!c.anexos?.length && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {c.anexos.map((caminho) => (
+                      <button
+                        key={caminho}
+                        onClick={() => abrirAnexo(caminho)}
+                        className="flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs text-muted-foreground hover:text-primary"
+                      >
+                        <Paperclip className="h-3 w-3" />
+                        <span className="max-w-[140px] truncate">{nomeAnexo(caminho)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {c.resposta_admin && (
                   <div className="mt-2 rounded-md bg-muted/50 p-2 text-xs">
                     <span className="font-medium">Resposta: </span>

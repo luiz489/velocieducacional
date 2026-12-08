@@ -14,7 +14,7 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog";
-import { LifeBuoy, Lightbulb } from "lucide-react";
+import { LifeBuoy, Lightbulb, Paperclip } from "lucide-react";
 import { toast } from "sonner";
 
 type Chamado = {
@@ -27,8 +27,22 @@ type Chamado = {
   usuario_nome: string | null;
   usuario_email: string | null;
   created_at: string;
+  anexos: string[] | null;
   escolas: { nome: string } | null;
 };
+
+function nomeAnexo(caminho: string) {
+  return caminho.split("/").pop() ?? caminho;
+}
+
+async function abrirAnexo(caminho: string) {
+  const { data, error } = await supabase.storage.from("suporte-anexos").createSignedUrl(caminho, 300);
+  if (error || !data) {
+    toast.error("Não consegui abrir esse anexo.");
+    return;
+  }
+  window.open(data.signedUrl, "_blank");
+}
 
 const STATUS_LABEL: Record<Chamado["status"], string> = {
   aberto: "Aberto",
@@ -153,7 +167,10 @@ export default function ChamadosSuporte() {
                       <Lightbulb className="h-4 w-4 text-amber-500" />
                     )}
                   </TableCell>
-                  <TableCell className="max-w-md truncate">{c.descricao}</TableCell>
+                  <TableCell className="max-w-md truncate">
+                    {c.descricao}
+                    {!!c.anexos?.length && <Paperclip className="ml-1.5 inline h-3 w-3 text-muted-foreground" />}
+                  </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{c.escolas?.nome ?? "—"}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{c.usuario_nome ?? c.usuario_email ?? "—"}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{formatarData(c.created_at)}</TableCell>
@@ -186,6 +203,21 @@ export default function ChamadosSuporte() {
 
           <div className="space-y-4">
             <div className="rounded-md border bg-muted/40 p-3 text-sm">{selecionado?.descricao}</div>
+
+            {!!selecionado?.anexos?.length && (
+              <div className="flex flex-wrap gap-1.5">
+                {selecionado.anexos.map((caminho) => (
+                  <button
+                    key={caminho}
+                    onClick={() => abrirAnexo(caminho)}
+                    className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs hover:text-primary"
+                  >
+                    <Paperclip className="h-3 w-3" />
+                    <span className="max-w-[180px] truncate">{nomeAnexo(caminho)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             {selecionado?.pergunta_origem && (
               <p className="text-xs text-muted-foreground">
