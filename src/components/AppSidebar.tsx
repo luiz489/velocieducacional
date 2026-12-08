@@ -34,6 +34,7 @@ import {
   ShieldQuestion,
   UserRoundCheck,
   ScrollText,
+  HelpCircle,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
@@ -64,6 +65,7 @@ const menuGroups = [
     label: "Principal",
     items: [
       { title: "Dashboard", url: "/", icon: LayoutDashboard },
+      { title: "Suporte", url: "/suporte", icon: HelpCircle },
     ],
   },
   {

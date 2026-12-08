@@ -57,6 +57,7 @@ import Funcionarios from "@/pages/Funcionarios";
 import PagamentosFuncionarios from "@/pages/PagamentosFuncionarios";
 import AppMobile from "@/pages/AppMobile";
 import AppFinanceiro from "@/pages/AppFinanceiro";
+import Suporte from "@/pages/Suporte";
 import Login from "@/pages/Login";
 import RedefinirSenha from "@/pages/RedefinirSenha";
 import NotFound from "@/pages/NotFound";
@@ -106,6 +107,7 @@ function ProtectedRoutes() {
       <Route element={<AppLayout />}>
         <Route element={<RotaProtegida />}>
         <Route path="/" element={<Dashboard />} />
+        <Route path="/suporte" element={<Suporte />} />
         <Route path="/alunos" element={<Alunos />} />
         <Route path="/turmas" element={<Turmas />} />
         <Route path="/matriculas" element={<Matriculas />} />
