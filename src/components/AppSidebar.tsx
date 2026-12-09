@@ -35,6 +35,7 @@ import {
   UserRoundCheck,
   ScrollText,
   HelpCircle,
+  Bot,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
@@ -124,6 +125,7 @@ const menuGroups = [
     items: [
       { title: "Avisos", url: "/avisos", icon: Megaphone },
       { title: "Avisos por WhatsApp", url: "/avisos-whatsapp", icon: MessageCircle },
+      { title: "Atendimento", url: "/atendimento", icon: Bot },
       { title: "Links úteis", url: "/links-compra", icon: ShoppingBag },
       { title: "Listas de materiais", url: "/listas-materiais", icon: ListChecks },
       { title: "Diagnóstico de login (app)", url: "/diagnostico-login-familia", icon: ShieldQuestion },

@@ -34,6 +34,7 @@ export const ROTA_MODULO: Record<string, string> = {
   "/ocorrencias": "ocorrencias",
   "/avisos": "comunicacao",
   "/avisos-whatsapp": "comunicacao",
+  "/atendimento": "comunicacao",
   "/links-compra": "comunicacao",
   "/listas-materiais": "comunicacao",
   "/documentos": "relatorios_documentos",

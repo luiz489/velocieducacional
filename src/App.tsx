@@ -31,6 +31,7 @@ import Fornecedores from "@/pages/Fornecedores";
 import MatrizesCurriculares from "@/pages/MatrizesCurriculares";
 import Disciplinas from "@/pages/Disciplinas";
 import Categorias from "@/pages/Categorias";
+import Atendimento from "@/pages/Atendimento";
 import Avisos from "@/pages/Avisos";
 import AvisosWhatsapp from "@/pages/AvisosWhatsapp";
 import LinksCompra from "@/pages/LinksCompra";
@@ -136,6 +137,7 @@ function ProtectedRoutes() {
             <Route path="/categorias" element={<Categorias />} />
             <Route path="/avisos" element={<Avisos />} />
             <Route path="/avisos-whatsapp" element={<AvisosWhatsapp />} />
+            <Route path="/atendimento" element={<Atendimento />} />
             <Route path="/links-compra" element={<LinksCompra />} />
             <Route path="/listas-materiais" element={<ListasMateriais />} />
             <Route path="/diagnostico-login-familia" element={<DiagnosticoLoginFamilia />} />
