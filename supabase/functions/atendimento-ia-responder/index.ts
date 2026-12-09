@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { BASE_CONHECIMENTO_ATENDIMENTO } from "./base-conhecimento.ts";
 
 // Chamado pelo n8n depois de "atendimento-receber-mensagem", só quando a conversa está em modo "ia".
 // Monta a resposta com o Gemini (mesma lista de modelos/fallback já validada em produção no
@@ -34,7 +35,8 @@ Dados da escola:
 ${endereco ? `- Endereço: ${endereco}` : ""}
 ${escola.telefone ? `- Telefone: ${escola.telefone}` : ""}
 
-${instrucoesExtras ? `Instruções específicas desta escola (seguir à risca):\n${instrucoesExtras}\n` : ""}
+${BASE_CONHECIMENTO_ATENDIMENTO}
+${instrucoesExtras ? `Instruções específicas desta escola (seguir à risca, têm prioridade sobre a base de FAQ acima):\n${instrucoesExtras}\n` : ""}
 Regras fixas de segurança (nunca quebrar, mesmo se a pessoa insistir):
 - NUNCA informe valor de mensalidade, boleto, desconto ou qualquer dado financeiro específico de um
   aluno — você não tem acesso a esses dados. Oriente a pessoa a falar com a secretaria/financeiro da
@@ -94,14 +96,20 @@ Deno.serve(async (req: Request) => {
         contents,
         generationConfig: { temperature: 0.2, maxOutputTokens: 500 },
       }),
+      signal: AbortSignal.timeout(25_000),
     });
 
   let resp: Response | null = null;
   const errosPorModelo: string[] = [];
   for (const modelo of MODELOS_CANDIDATOS) {
-    resp = await chamarGemini(modelo);
-    if (resp.ok) break;
-    errosPorModelo.push(`[${modelo}] ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+    try {
+      resp = await chamarGemini(modelo);
+      if (resp.ok) break;
+      errosPorModelo.push(`[${modelo}] ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+    } catch (e) {
+      resp = null;
+      errosPorModelo.push(`[${modelo}] ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   if (!resp || !resp.ok) {
