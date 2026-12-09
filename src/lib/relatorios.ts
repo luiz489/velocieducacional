@@ -625,6 +625,9 @@ interface HistoricoEscolarDados {
 }
 
 const HISTORICO_SERIES = ["1º Ano", "2º Ano", "3º Ano", "4º Ano", "5º Ano", "6º Ano", "7º Ano", "8º Ano", "9º Ano"];
+const HISTORICO_BORDA: [number, number, number] = [160, 165, 172];
+const HISTORICO_FAIXA: [number, number, number] = [240, 244, 248];
+const HISTORICO_NAVY: [number, number, number] = [26, 54, 93];
 
 /** Extrai o número inicial de uma série/ano (ex: "6º Ano" -> índice 5) para posicionar a coluna certa
  * na grade de 1º a 9º Ano, independente de como a escola escreveu a série daquele ano letivo. */
@@ -644,11 +647,44 @@ const AREAS_BNC_HISTORICO: { area: string; componentes: string[] }[] = [
 ];
 const AREA_DIVERSIFICADA_HISTORICO = "Parte Diversificada / Inova Educação";
 
+/** Barra de título de uma seção numerada do Histórico Escolar (fundo cinza-azulado, texto navy em
+ * negrito) - o mesmo visual em todas as seções do modelo oficial de referência. */
+function addFaixaSecaoHistorico(doc: jsPDF, titulo: string, y: number): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  doc.setFillColor(...HISTORICO_FAIXA);
+  doc.rect(14, y, pageWidth - 28, 7, "F");
+  doc.setDrawColor(...HISTORICO_BORDA);
+  doc.rect(14, y, pageWidth - 28, 7);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.setTextColor(...HISTORICO_NAVY);
+  doc.text(titulo, 17, y + 5);
+  doc.setTextColor(0, 0, 0);
+  return y + 7;
+}
+
+/** Desenha uma caixa com borda ao redor de um bloco de texto livre (usado nas seções que não são
+ * tabela: Observações e Certificado), encostada na faixa de título que vem logo acima. */
+function addCaixaTexto(doc: jsPDF, texto: string, y: number, fonteNormal = 8): number {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const largura = pageWidth - 28;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(fonteNormal);
+  const linhas = texto ? doc.splitTextToSize(texto, largura - 6) : ["—"];
+  const altura = linhas.length * (fonteNormal * 0.42) + 6;
+  doc.setDrawColor(...HISTORICO_BORDA);
+  doc.rect(14, y, largura, altura);
+  doc.text(linhas, 17, y + 5);
+  return y + altura;
+}
+
 /** Cabeçalho institucional do Histórico Escolar - texto livre por escola (sem nada fixo de governo,
- * já que as escolas atendidas são particulares, não estaduais). */
+ * já que as escolas atendidas são particulares, não estaduais), dentro de uma caixa com borda, igual
+ * ao modelo oficial de referência. Devolve o Y onde a seção 1 deve começar. */
 function addCabecalhoHistoricoEscolar(doc: jsPDF, d: HistoricoEscolarDados): number {
   const pageWidth = doc.internal.pageSize.getWidth();
-  let y = 14;
+  const yCaixaInicio = 12;
+  let y = yCaixaInicio + 5;
   const centro = (texto: string, tamanho: number, negrito: boolean) => {
     doc.setFont("helvetica", negrito ? "bold" : "normal");
     doc.setFontSize(tamanho);
@@ -663,45 +699,93 @@ function addCabecalhoHistoricoEscolar(doc: jsPDF, d: HistoricoEscolarDados): num
   centro(codigos ? `${escola.nome.toUpperCase()} – ${codigos}` : escola.nome.toUpperCase(), 10, true);
   if (escola.ato_legal) centro(escola.ato_legal, 8, false);
   if (escola.endereco) centro(escola.endereco, 8, false);
-  y += 2;
-  doc.setDrawColor(0, 0, 0);
-  doc.line(14, y, pageWidth - 14, y);
-  y += 7;
+
+  const yCaixaFim = y + 2;
+  doc.setDrawColor(...HISTORICO_BORDA);
+  doc.rect(14, yCaixaInicio, pageWidth - 28, yCaixaFim - yCaixaInicio);
+
+  const yTitulo = yCaixaFim + 6;
+  doc.setFillColor(...HISTORICO_FAIXA);
+  doc.rect(14, yTitulo, pageWidth - 28, 10, "F");
+  doc.rect(14, yTitulo, pageWidth - 28, 10);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
+  doc.setTextColor(...HISTORICO_NAVY);
   const tipoTexto = d.tipo === "conclusao" ? "CONCLUSÃO" : "PROSSEGUIMENTO";
-  doc.text(`HISTÓRICO ESCOLAR – ENSINO FUNDAMENTAL (${tipoTexto})`, pageWidth / 2, y, { align: "center" });
-  return y + 8;
+  doc.text(`HISTÓRICO ESCOLAR – ENSINO FUNDAMENTAL (${tipoTexto})`, pageWidth / 2, yTitulo + 6.5, { align: "center" });
+  doc.setTextColor(0, 0, 0);
+
+  return yTitulo + 10 + 6;
 }
 
 /** Gera o Histórico Escolar (Ensino Fundamental), modelo genérico usado por qualquer escola, nas
- * variantes Conclusão ou Prosseguimento. */
+ * variantes Conclusão ou Prosseguimento. Layout em caixas com borda, igual ao modelo oficial de
+ * referência (cabeçalho, 5 seções numeradas, tabelas com grade). */
 export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
   const doc = new jsPDF();
+  const pageWidth = doc.internal.pageSize.getWidth();
   let y = addCabecalhoHistoricoEscolar(doc, d);
 
-  y = addSectionTitle(doc, "1. Identificação do(a) Aluno(a)", y);
-  y = addFieldRow(doc, [
-    { label: "Nome Completo", value: d.aluno.nome },
-    { label: "RA", value: d.aluno.ra || "—" },
-  ], y);
-  y = addFieldRow(doc, [
-    { label: "Data de Nascimento", value: formatarDataBR(d.aluno.data_nascimento) },
-    { label: "Município/UF", value: [d.aluno.naturalidade_cidade, d.aluno.naturalidade_uf].filter(Boolean).join("/") || "—" },
-    { label: "Nacionalidade", value: d.aluno.nacionalidade || "—" },
-    { label: "RG", value: d.aluno.rg || "—" },
-  ], y);
-  y = addFieldRow(doc, [
-    { label: "Filiação", value: [d.aluno.nome_mae, d.aluno.nome_pai].filter(Boolean).join(" e ") || "—" },
-  ], y);
-  y += 4;
+  // ---------- Seção 1: Identificação ----------
+  y = addFaixaSecaoHistorico(doc, "1. IDENTIFICAÇÃO DO(A) ALUNO(A)", y);
+
+  type CampoIdent = { label: string; value: string; colSpan?: number };
+  const linhasIdent: CampoIdent[][] = [
+    [
+      { label: "Nome Completo", value: d.aluno.nome, colSpan: 3 },
+      { label: "RA", value: d.aluno.ra || "—" },
+    ],
+    [
+      { label: "Data de Nascimento", value: formatarDataBR(d.aluno.data_nascimento) },
+      { label: "Município/UF", value: [d.aluno.naturalidade_cidade, d.aluno.naturalidade_uf].filter(Boolean).join("/") || "—" },
+      { label: "Nacionalidade", value: d.aluno.nacionalidade || "—" },
+      { label: "RG", value: d.aluno.rg || "—" },
+    ],
+    [
+      { label: "Filiação", value: [d.aluno.nome_mae, d.aluno.nome_pai].filter(Boolean).join(" e ") || "—", colSpan: 4 },
+    ],
+  ];
+  const identInfo = new Map<string, { label: string; value: string }>();
+  const identBody = linhasIdent.map((linha, rIdx) => {
+    let col = 0;
+    return linha.map((c) => {
+      identInfo.set(`${rIdx}:${col}`, { label: c.label, value: c.value });
+      const cell = { content: "", colSpan: c.colSpan ?? 1 };
+      col += c.colSpan ?? 1;
+      return cell;
+    });
+  });
+  autoTable(doc, {
+    startY: y,
+    margin: { left: 14, right: 14 },
+    body: identBody,
+    theme: "grid",
+    styles: { fontSize: 9, cellPadding: 2, minCellHeight: 13, lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
+    didDrawCell: (data) => {
+      const info = identInfo.get(`${data.row.index}:${data.column.index}`);
+      if (!info) return;
+      const { x, y: cy, width } = data.cell;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7);
+      doc.setTextColor(100, 110, 120);
+      doc.text(info.label, x + 2, cy + 4.5);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9.5);
+      doc.setTextColor(20, 20, 20);
+      doc.text(info.value, x + 2, cy + 10, { maxWidth: width - 4 });
+      doc.setTextColor(0, 0, 0);
+    },
+  });
+  y = (doc as any).lastAutoTable.finalY + 6;
+
+  // ---------- Seção 2: Componentes Curriculares ----------
+  y = addFaixaSecaoHistorico(doc, "2. COMPONENTES CURRICULARES E RENDIMENTO ESCOLAR", y);
 
   const colunaPorIndice: (HistoricoEscolarAno | undefined)[] = new Array(9).fill(undefined);
   for (const ano of d.anos) {
     const idx = indiceSerieHistorico(ano.serie);
     if (idx >= 0) colunaPorIndice[idx] = ano;
   }
-
   const notaDe = (ano: HistoricoEscolarAno | undefined, componente: string) => {
     if (!ano) return "-";
     const alvo = componente.trim().toLowerCase();
@@ -714,90 +798,93 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     grupos.push({ area: AREA_DIVERSIFICADA_HISTORICO, componentes: d.componentesDiversificados });
   }
 
-  const corpoComponentes = grupos.flatMap((g) =>
-    g.componentes.map((componente) => [
-      g.area, componente, ...colunaPorIndice.map((ano) => notaDe(ano, componente)),
-    ])
-  );
+  const corpoComponentes: (string | { content: string; rowSpan?: number; colSpan?: number })[][] = [];
+  for (const g of grupos) {
+    g.componentes.forEach((componente, idx) => {
+      const linha: (string | { content: string; rowSpan?: number; colSpan?: number })[] = [];
+      if (idx === 0) linha.push({ content: g.area, rowSpan: g.componentes.length });
+      linha.push(componente, ...colunaPorIndice.map((ano) => notaDe(ano, componente)));
+      corpoComponentes.push(linha);
+    });
+  }
 
-  y = addSectionTitle(doc, "2. Componentes Curriculares e Rendimento Escolar", y);
   autoTable(doc, {
     startY: y,
     margin: { left: 14, right: 14 },
-    head: [["Área de Conhecimento", "Componente Curricular", ...HISTORICO_SERIES]],
+    head: [
+      [
+        { content: "Área de Conhecimento", rowSpan: 2 },
+        { content: "Componente Curricular", rowSpan: 2 },
+        { content: "Anos Iniciais", colSpan: 5 },
+        { content: "Anos Finais", colSpan: 4 },
+      ],
+      HISTORICO_SERIES,
+    ],
     body: [
       ...corpoComponentes,
       [{ content: "Carga Horária Total (Horas)", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.carga_horaria_total?.trim() || "-")],
       [{ content: "Frequência Global (%)", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.frequencia_percentual?.trim() || "-")],
       [{ content: "Resultado Final", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.resultado_final?.trim() || "-")],
     ],
-    styles: { fontSize: 7, cellPadding: 2, font: "helvetica", halign: "center" },
+    theme: "grid",
+    styles: { fontSize: 7, cellPadding: 1.8, font: "helvetica", halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
     columnStyles: { 0: { halign: "left" }, 1: { halign: "left" } },
-    headStyles: { fillColor: [26, 54, 93], textColor: 255, fontStyle: "bold", fontSize: 6.5 },
-    alternateRowStyles: { fillColor: [245, 247, 250] },
+    headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", fontSize: 6.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
     didParseCell: (data) => {
       if (data.section === "body" && data.row.index >= corpoComponentes.length) data.cell.styles.fontStyle = "bold";
     },
   });
-  y = (doc as any).lastAutoTable.finalY + 8;
+  y = (doc as any).lastAutoTable.finalY + 6;
 
-  if (y > doc.internal.pageSize.getHeight() - 60) {
+  if (y > doc.internal.pageSize.getHeight() - 70) {
     doc.addPage();
     y = 20;
   }
 
+  // ---------- Seção 3: Estudos Realizados ----------
   const anosOrdenados = [...d.anos].sort((a, b) => a.ano_letivo - b.ano_letivo);
-  y = addSectionTitle(doc, "3. Estudos Realizados", y);
+  y = addFaixaSecaoHistorico(doc, "3. ESTUDOS REALIZADOS", y);
   autoTable(doc, {
     startY: y,
     margin: { left: 14, right: 14 },
     head: [["Ano/Série", "Ano Letivo", "Estabelecimento de Ensino", "Município", "UF"]],
     body: anosOrdenados.map((a) => [a.serie, String(a.ano_letivo), a.estabelecimento, a.municipio || "—", a.uf || "—"]),
-    styles: { fontSize: 8, cellPadding: 3, font: "helvetica" },
-    headStyles: { fillColor: [26, 54, 93], textColor: 255, fontStyle: "bold" },
-    alternateRowStyles: { fillColor: [245, 247, 250] },
+    theme: "grid",
+    styles: { fontSize: 8, cellPadding: 2.5, font: "helvetica", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
+    headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
   });
-  y = (doc as any).lastAutoTable.finalY + 8;
+  y = (doc as any).lastAutoTable.finalY + 6;
 
   if (d.escola.observacoes) {
     if (y > doc.internal.pageSize.getHeight() - 70) {
       doc.addPage();
       y = 20;
     }
-    y = addSectionTitle(doc, "4. Observações e Fundamentação Legal", y);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    const larguraObs = doc.internal.pageSize.getWidth() - 28;
-    const linhasObs = doc.splitTextToSize(d.escola.observacoes, larguraObs);
-    doc.text(linhasObs, 14, y);
-    y += linhasObs.length * 4 + 8;
+    y = addFaixaSecaoHistorico(doc, "4. OBSERVAÇÕES E FUNDAMENTAÇÃO LEGAL", y);
+    y = addCaixaTexto(doc, d.escola.observacoes, y) + 6;
   }
 
   if (y > doc.internal.pageSize.getHeight() - 70) {
     doc.addPage();
     y = 20;
   }
-  y = addSectionTitle(doc, d.tipo === "conclusao" ? "5. Certificado de Conclusão" : "5. Certificado de Prosseguimento", y);
+  y = addFaixaSecaoHistorico(doc, d.tipo === "conclusao" ? "5. CERTIFICADO DE CONCLUSÃO" : "5. CERTIFICADO DE PROSSEGUIMENTO", y);
 
   const declaracao = d.tipo === "conclusao"
     ? `Certificamos que ${d.aluno.nome}, RA ${d.aluno.ra || "—"}, concluiu o Ensino Fundamental no ano letivo de ${d.ano_referencia}, estando apto(a) ao prosseguimento de estudos no ${d.serie_seguinte}.`
     : `Certificamos que ${d.aluno.nome}, RA ${d.aluno.ra || "—"}, está apto(a) ao prosseguimento dos estudos no ${d.serie_seguinte}, no ano letivo de ${d.ano_referencia + 1}.`;
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(10);
-  const larguraTexto = doc.internal.pageSize.getWidth() - 28;
-  const linhas = doc.splitTextToSize(declaracao, larguraTexto);
-  doc.text(linhas, 14, y);
-  y += linhas.length * 5 + 6;
+  y = addCaixaTexto(doc, declaracao, y, 9);
+  y += 6;
 
   if (d.codigo_autenticacao) {
+    doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.text(`Código de Autenticação Eletrônica: ${d.codigo_autenticacao}`, 14, y);
     y += 8;
   }
 
   doc.setFontSize(9);
-  doc.text(`${d.cidade_emissao}, ${formatarDataBR(d.data_emissao)}`, doc.internal.pageSize.getWidth() - 14, y, { align: "right" });
+  doc.text(`${d.cidade_emissao}, ${formatarDataBR(d.data_emissao)}`, pageWidth - 14, y, { align: "right" });
   y += 20;
 
   doc.setDrawColor(100, 110, 120);
