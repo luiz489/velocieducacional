@@ -32,6 +32,15 @@ async function segredoN8n(db: SupabaseClient): Promise<string | null> {
   return (data as string | null) ?? null;
 }
 
+// Mesma regra de public.familia_normalizar_telefone: só "55"+DDD+número (10/11 dígitos locais, ou já
+// com o 55 na frente). Usada tanto aqui (salvar) quanto no atendimento-receber-mensagem (comparar).
+function normalizarTelefone(p: string): string | null {
+  const d = p.replace(/\D/g, "");
+  if (d.length === 10 || d.length === 11) return "55" + d;
+  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) return d;
+  return null;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   const db = admin();
@@ -44,12 +53,15 @@ Deno.serve(async (req: Request) => {
 
   try {
     const { data: cfg } = await db.from("escolas_whatsapp_avisos")
-      .select("sessao, atendimento_ativo, instrucoes_extras").eq("escola_id", escolaId).eq("ativo", true).maybeSingle();
+      .select("sessao, atendimento_ativo, instrucoes_extras, atendimento_numero_teste").eq("escola_id", escolaId).eq("ativo", true).maybeSingle();
 
     if (acao === "status") {
       if (!(await temPermissao(req, escolaId, "visualizar"))) return json({ ok: false, erro: "Sem permissão." }, 403);
-      if (!cfg) return json({ ok: true, habilitado: false, atendimento_ativo: false, instrucoes_extras: null });
-      return json({ ok: true, habilitado: true, atendimento_ativo: cfg.atendimento_ativo, instrucoes_extras: cfg.instrucoes_extras });
+      if (!cfg) return json({ ok: true, habilitado: false, atendimento_ativo: false, instrucoes_extras: null, numero_teste: null });
+      return json({
+        ok: true, habilitado: true, atendimento_ativo: cfg.atendimento_ativo,
+        instrucoes_extras: cfg.instrucoes_extras, numero_teste: cfg.atendimento_numero_teste,
+      });
     }
 
     if (acao === "salvar_instrucoes") {
@@ -59,6 +71,20 @@ Deno.serve(async (req: Request) => {
       const { error } = await db.from("escolas_whatsapp_avisos").update({ instrucoes_extras: instrucoes }).eq("escola_id", escolaId);
       if (error) return json({ ok: false, erro: "Falha ao salvar as instruções." }, 500);
       return json({ ok: true });
+    }
+
+    if (acao === "salvar_numero_teste") {
+      if (!(await temPermissao(req, escolaId, "editar"))) return json({ ok: false, erro: "Sem permissão." }, 403);
+      if (!cfg) return json({ ok: false, erro: "O WhatsApp ainda não está liberado para esta escola." }, 400);
+      const bruto = String(corpo.numero_teste ?? "").trim();
+      let normalizado: string | null = null;
+      if (bruto) {
+        normalizado = normalizarTelefone(bruto);
+        if (!normalizado) return json({ ok: false, erro: "Número inválido. Use DDD + número, ex.: (17) 99233-7474." }, 400);
+      }
+      const { error } = await db.from("escolas_whatsapp_avisos").update({ atendimento_numero_teste: normalizado }).eq("escola_id", escolaId);
+      if (error) return json({ ok: false, erro: "Falha ao salvar o número de teste." }, 500);
+      return json({ ok: true, numero_teste: normalizado });
     }
 
     if (acao === "ativar" || acao === "desativar") {

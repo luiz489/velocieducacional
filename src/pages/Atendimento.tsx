@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
@@ -20,6 +21,7 @@ type EstadoAtendimento = {
   habilitado: boolean;
   atendimento_ativo: boolean;
   instrucoes_extras: string | null;
+  numero_teste: string | null;
 };
 
 function nomeOuTelefone(c: AtendimentoConversa) {
@@ -47,6 +49,9 @@ export default function Atendimento() {
   const [instrucoes, setInstrucoes] = useState("");
   useEffect(() => { setInstrucoes(estado?.instrucoes_extras ?? ""); }, [estado?.instrucoes_extras]);
 
+  const [numeroTeste, setNumeroTeste] = useState("");
+  useEffect(() => { setNumeroTeste(estado?.numero_teste ?? ""); }, [estado?.numero_teste]);
+
   const ativarMut = useMutation({
     mutationFn: (ativar: boolean) => chamarAtendimentoConfigurar(ativar ? "ativar" : "desativar", {}, escolaAtivaId),
     onSuccess: (_r, ativar) => {
@@ -59,6 +64,15 @@ export default function Atendimento() {
   const salvarInstrucoesMut = useMutation({
     mutationFn: () => chamarAtendimentoConfigurar("salvar_instrucoes", { instrucoes_extras: instrucoes }, escolaAtivaId),
     onSuccess: () => { toast.success("Instruções salvas."); qc.invalidateQueries({ queryKey: ["atendimento-status", escolaAtivaId] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const salvarNumeroTesteMut = useMutation({
+    mutationFn: () => chamarAtendimentoConfigurar<{ numero_teste: string | null }>("salvar_numero_teste", { numero_teste: numeroTeste }, escolaAtivaId),
+    onSuccess: (r) => {
+      toast.success(r.numero_teste ? "Modo de teste ativado." : "Modo de teste desativado — a IA volta a responder todo mundo.");
+      qc.invalidateQueries({ queryKey: ["atendimento-status", escolaAtivaId] });
+    },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -153,6 +167,30 @@ export default function Atendimento() {
                   disabled={ativarMut.isPending}
                   onCheckedChange={(v) => ativarMut.mutate(v)}
                 />
+              </div>
+              <div className={`space-y-2 rounded-md border p-3 ${estado?.numero_teste ? "border-amber-400 bg-amber-50" : ""}`}>
+                <p className="text-sm font-medium">Número de teste (opcional)</p>
+                <p className="text-xs text-muted-foreground">
+                  Enquanto preenchido, a IA responde automaticamente <strong>só pra esse número</strong>. As demais
+                  conversas continuam aparecendo aqui normalmente, só sem resposta automática — o time responde na mão.
+                  Deixe vazio pra IA responder todo mundo.
+                </p>
+                <div className="flex gap-2">
+                  <Input
+                    className="max-w-xs"
+                    placeholder="Ex.: (17) 99233-7474"
+                    value={numeroTeste}
+                    onChange={(e) => setNumeroTeste(e.target.value)}
+                  />
+                  <Button size="sm" variant="outline" disabled={salvarNumeroTesteMut.isPending} onClick={() => salvarNumeroTesteMut.mutate()}>
+                    {salvarNumeroTesteMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Salvar"}
+                  </Button>
+                </div>
+                {!!estado?.numero_teste && (
+                  <p className="text-xs font-medium text-amber-700">
+                    Modo de teste ativo — só {estado.numero_teste} recebe resposta automática agora.
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <p className="text-sm font-medium">Instruções extras para a IA (opcional)</p>

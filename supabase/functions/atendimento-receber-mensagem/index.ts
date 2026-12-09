@@ -23,8 +23,16 @@ const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SE
 
 // deno-lint-ignore no-explicit-any
 type Linha = Record<string, any>;
-type Candidato = { escola_id: string; atendimento_ativo: boolean; instrucoes_extras: string | null };
+type Candidato = { escola_id: string; atendimento_ativo: boolean; instrucoes_extras: string | null; atendimento_numero_teste: string | null };
 type EscolaInfo = { id: string; codigo: string | null; nome: string };
+
+// Mesma regra de public.familia_normalizar_telefone (ver migration): só "55"+DDD+número.
+function normalizarTelefone(p: string): string | null {
+  const d = p.replace(/\D/g, "");
+  if (d.length === 10 || d.length === 11) return "55" + d;
+  if ((d.length === 12 || d.length === 13) && d.startsWith("55")) return d;
+  return null;
+}
 
 function perguntaUnidade(escolas: EscolaInfo[]): string {
   const opcoes = escolas.map((e, i) => `${i + 1}) ${e.nome.trim()}`).join("\n");
@@ -129,7 +137,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const { data: todosCandidatos } = await db.from("escolas_whatsapp_avisos")
-    .select("escola_id, atendimento_ativo, instrucoes_extras")
+    .select("escola_id, atendimento_ativo, instrucoes_extras, atendimento_numero_teste")
     .eq("sessao", sessao).eq("ativo", true);
   // Só escolas com o Atendimento de fato ligado entram na disputa — uma escola que só compartilha a
   // sessão mas está com atendimento_ativo=false fica totalmente de fora (nem é citada na pergunta de
@@ -169,9 +177,15 @@ Deno.serve(async (req: Request) => {
   const { data: historico } = await db.from("atendimento_mensagens")
     .select("remetente, conteudo").eq("conversa_id", conversa.id).order("created_at", { ascending: false }).limit(10);
 
+  // Modo de teste: enquanto houver um número de teste configurado pra esta escola, a IA só responde
+  // de verdade pra esse número — as demais conversas ficam registradas no inbox (o time vê e pode
+  // responder manualmente), mas sem resposta automática, pra não atender clientes reais sem querer.
+  const emModoTeste = !!cfg.atendimento_numero_teste;
+  const telefoneAutorizado = !emModoTeste || normalizarTelefone(telefone) === cfg.atendimento_numero_teste;
+
   return json({
     ok: true,
-    responder: conversa.modo === "ia",
+    responder: conversa.modo === "ia" && telefoneAutorizado,
     conversa_id: conversa.id,
     escola_id: cfg.escola_id,
     instrucoes_extras: cfg.instrucoes_extras ?? null,
