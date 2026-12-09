@@ -180,8 +180,12 @@ Deno.serve(async (req: Request) => {
   // Modo de teste: enquanto houver um número de teste configurado pra esta escola, a IA só responde
   // de verdade pra esse número — as demais conversas ficam registradas no inbox (o time vê e pode
   // responder manualmente), mas sem resposta automática, pra não atender clientes reais sem querer.
+  // O número de teste pode ser um telefone normal (compara normalizado) ou um chat id "crú" tipo
+  // @lid/@c.us (compara igual, sem normalizar) — alguns contatos só aparecem como @lid pro WAHA.
   const emModoTeste = !!cfg.atendimento_numero_teste;
-  const telefoneAutorizado = !emModoTeste || normalizarTelefone(telefone) === cfg.atendimento_numero_teste;
+  const telefoneAutorizado = !emModoTeste
+    || telefone === cfg.atendimento_numero_teste
+    || normalizarTelefone(telefone) === cfg.atendimento_numero_teste;
 
   return json({
     ok: true,

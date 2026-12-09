@@ -79,8 +79,10 @@ Deno.serve(async (req: Request) => {
       const bruto = String(corpo.numero_teste ?? "").trim();
       let normalizado: string | null = null;
       if (bruto) {
-        normalizado = normalizarTelefone(bruto);
-        if (!normalizado) return json({ ok: false, erro: "Número inválido. Use DDD + número, ex.: (17) 99233-7474." }, 400);
+        // Chat id "crú" (ex.: 38182376742955@lid, copiado do inbox) entra como está; telefone normal
+        // (ex.: (17) 99233-7474) é normalizado pro mesmo formato usado na comparação.
+        normalizado = bruto.includes("@") ? bruto.toLowerCase() : normalizarTelefone(bruto);
+        if (!normalizado) return json({ ok: false, erro: "Número inválido. Use DDD + número, ex.: (17) 99233-7474, ou cole o chat id (ex.: 38182376742955@lid)." }, 400);
       }
       const { error } = await db.from("escolas_whatsapp_avisos").update({ atendimento_numero_teste: normalizado }).eq("escola_id", escolaId);
       if (error) return json({ ok: false, erro: "Falha ao salvar o número de teste." }, 500);

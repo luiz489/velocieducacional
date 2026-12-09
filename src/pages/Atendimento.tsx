@@ -178,7 +178,7 @@ export default function Atendimento() {
                 <div className="flex gap-2">
                   <Input
                     className="max-w-xs"
-                    placeholder="Ex.: (17) 99233-7474"
+                    placeholder="Ex.: (17) 99233-7474 ou 38182376742955@lid"
                     value={numeroTeste}
                     onChange={(e) => setNumeroTeste(e.target.value)}
                   />
