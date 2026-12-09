@@ -508,6 +508,67 @@ export function exportarContatosPorTurmaPDF(turmas: TurmaContatos[]) {
   doc.save(`contatos_por_turma_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
+interface AlunoAssinatura {
+  nome: string;
+  responsavel_financeiro: string;
+}
+
+interface TurmaAssinatura {
+  nome: string;
+  turno: string;
+  ano_letivo: number;
+  alunos: AlunoAssinatura[];
+}
+
+/** Lista por turma (uma tabela por turma, um PDF só) com uma linha em branco para o responsável
+ * assinar — usada em reunião de pais e mestres, pra confirmar presença/recebimento de informes. */
+export function exportarListaAssinaturaPorTurmaPDF(turmas: TurmaAssinatura[]) {
+  const doc = new jsPDF();
+  addHeader(doc, "Lista de Assinatura - Reunião de Pais e Mestres");
+
+  let y = 48;
+  for (const turma of turmas) {
+    if (y > doc.internal.pageSize.getHeight() - 50) {
+      doc.addPage();
+      y = 20;
+    }
+    y = addSectionTitle(doc, `${turma.nome} — ${turma.turno} (${turma.ano_letivo})`, y);
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: 14, right: 14 },
+      head: [["Nº", "Aluno", "Responsável", "Assinatura"]],
+      body: turma.alunos.length > 0
+        ? turma.alunos.map((a, i) => [String(i + 1), a.nome, a.responsavel_financeiro, ""])
+        : [["—", "Nenhum aluno matriculado nesta turma", "—", ""]],
+      styles: { fontSize: 8, cellPadding: 3, font: "helvetica", minCellHeight: 10 },
+      headStyles: { fillColor: [26, 54, 93], textColor: 255, fontStyle: "bold" },
+      alternateRowStyles: { fillColor: [245, 247, 250] },
+      columnStyles: {
+        0: { cellWidth: 10, halign: "center" },
+        3: { cellWidth: 55 },
+      },
+      didParseCell(data) {
+        if (data.section === "body" && data.column.index === 3) data.cell.styles.lineWidth = 0;
+      },
+      didDrawCell(data) {
+        if (data.section === "body" && data.column.index === 3 && turma.alunos.length > 0) {
+          doc.setDrawColor(180, 185, 190);
+          doc.line(
+            data.cell.x + 4, data.cell.y + data.cell.height - 3,
+            data.cell.x + data.cell.width - 4, data.cell.y + data.cell.height - 3
+          );
+        }
+      },
+    });
+
+    y = (doc as any).lastAutoTable.finalY + 10;
+  }
+
+  addFooter(doc);
+  doc.save(`lista_assinatura_reuniao_${new Date().toISOString().slice(0, 10)}.pdf`);
+}
+
 interface HistoricoEscolarAno {
   ano_letivo: number;
   serie: string;

@@ -24,7 +24,7 @@ import { useTurmas, type TurmaRow } from "@/hooks/useTurmas";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { exportarContatosPorTurmaPDF } from "@/lib/relatorios";
+import { exportarContatosPorTurmaPDF, exportarListaAssinaturaPorTurmaPDF } from "@/lib/relatorios";
 import { mascaraTelefone } from "@/lib/masks";
 
 function getOcupacaoColor(percent: number) {
@@ -97,6 +97,7 @@ export default function Turmas() {
   const [alunosDaTurma, setAlunosDaTurma] = useState<{ id: string; nome: string; cpf: string; status_pagamento: string }[]>([]);
   const [loadingAlunos, setLoadingAlunos] = useState(false);
   const [exportandoContatos, setExportandoContatos] = useState(false);
+  const [exportandoAssinatura, setExportandoAssinatura] = useState(false);
 
   const filtered = turmas.filter((t) => {
     const matchSearch =
@@ -228,6 +229,41 @@ export default function Turmas() {
     );
   };
 
+  const handleExportarListaAssinatura = async (apenasTurma?: TurmaRow) => {
+    if (!escolaAtivaId) return;
+    setExportandoAssinatura(true);
+    let query = supabase
+      .from("matriculas")
+      .select("turma_id, alunos ( nome, status, responsavel_financeiro )")
+      .eq("escola_id", escolaAtivaId);
+    if (apenasTurma) query = query.eq("turma_id", apenasTurma.id);
+    const { data, error } = await query;
+    setExportandoAssinatura(false);
+    if (error) {
+      toast.error("Erro ao gerar lista de assinatura: " + error.message);
+      return;
+    }
+
+    const alunosPorTurma = new Map<string, { nome: string; responsavel_financeiro: string }[]>();
+    for (const m of (data ?? []) as any[]) {
+      if (!m.alunos || m.alunos.status !== "Ativo") continue;
+      const lista = alunosPorTurma.get(m.turma_id) ?? [];
+      lista.push({ nome: m.alunos.nome, responsavel_financeiro: m.alunos.responsavel_financeiro });
+      alunosPorTurma.set(m.turma_id, lista);
+    }
+
+    exportarListaAssinaturaPorTurmaPDF(
+      (apenasTurma ? [apenasTurma] : [...turmas])
+        .sort((a, b) => a.nome.localeCompare(b.nome))
+        .map((t) => ({
+          nome: t.nome,
+          turno: t.turno,
+          ano_letivo: t.ano_letivo,
+          alunos: (alunosPorTurma.get(t.id) ?? []).sort((a, b) => a.nome.localeCompare(b.nome)),
+        }))
+    );
+  };
+
   if (loading) {
     return (
       <div className="space-y-6">
@@ -253,6 +289,14 @@ export default function Turmas() {
           >
             <Download className="h-4 w-4 mr-2" />
             {exportandoContatos ? "Gerando..." : "Contatos de Todas as Turmas (PDF)"}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={!escolaAtivaId || exportandoAssinatura}
+            onClick={() => handleExportarListaAssinatura()}
+          >
+            <Download className="h-4 w-4 mr-2" />
+            {exportandoAssinatura ? "Gerando..." : "Lista de Assinatura - Reunião (PDF)"}
           </Button>
           <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) resetForm(); }}>
             <DialogTrigger asChild>
@@ -439,6 +483,7 @@ export default function Turmas() {
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem onClick={() => handleVerAlunos(turma)}>Ver Alunos</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => handleExportarContatos(turma)}>Exportar Contatos (PDF)</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handleExportarListaAssinatura(turma)}>Lista de Assinatura - Reunião (PDF)</DropdownMenuItem>
                         <DropdownMenuItem onClick={() => openEdit(turma)}>Editar</DropdownMenuItem>
                         <DropdownMenuItem className="text-destructive" onClick={() => handleDelete(turma)}>Excluir</DropdownMenuItem>
                       </DropdownMenuContent>
