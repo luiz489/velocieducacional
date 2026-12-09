@@ -3,11 +3,11 @@ import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 
 // Chamado pelo frontend quando um operador humano responde uma conversa do Atendimento. Grava a
 // mensagem (a permissão é validada pela identidade de quem chama, via RLS) e dispara o envio real
-// pelo WhatsApp reaproveitando o mesmo webhook/segredo que os Avisos já usam pra falar com o n8n.
+// pelo WhatsApp por um workflow PRÓPRIO no n8n (dedicado, não mexe no workflow de Avisos).
 //
 // verify_jwt = true (default): só usuário logado chama.
 
-const N8N_URL = Deno.env.get("WHATSAPP_N8N_EDU_URL") ?? "https://n8n.velociprime.com.br/webhook/whatsapp-avisos-edu";
+const N8N_URL = Deno.env.get("ATENDIMENTO_N8N_ENVIAR_URL") ?? "https://n8n.velociprime.com.br/webhook/whatsapp-atendimento-edu-enviar";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const json = (corpo: unknown, status = 200) =>
@@ -56,7 +56,7 @@ Deno.serve(async (req: Request) => {
     const resp = await fetch(N8N_URL, {
       method: "POST",
       headers: { "content-type": "application/json", "x-automacao-secret": segredo },
-      body: JSON.stringify({ acao: "enviar_atendimento", sessao: cfg.sessao, telefone: conversa.telefone, mensagem: texto }),
+      body: JSON.stringify({ sessao: cfg.sessao, telefone: conversa.telefone, mensagem: texto }),
       signal: AbortSignal.timeout(15_000),
     });
     if (!resp.ok) throw new Error(`n8n respondeu ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
