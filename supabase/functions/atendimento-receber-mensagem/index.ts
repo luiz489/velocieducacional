@@ -54,8 +54,8 @@ function tentarResolverUnidade(texto: string, escolas: EscolaInfo[]): string | n
 }
 
 async function registrarRespostaFixa(conversaId: string, texto: string) {
+  // ultima_mensagem_em/ultima_mensagem_previa são mantidos pela trigger atendimento_tocar_conversa.
   await db.from("atendimento_mensagens").insert({ conversa_id: conversaId, remetente: "ia", conteudo: texto });
-  await db.from("atendimento_conversas").update({ ultima_mensagem_em: new Date().toISOString() }).eq("id", conversaId);
 }
 
 type ResultadoResolucao = { candidato: Candidato; respostaFixa?: undefined } | { candidato: null; respostaFixa: string | null };
@@ -156,9 +156,11 @@ Deno.serve(async (req: Request) => {
   }
   const cfg = resolvido.candidato;
 
+  // ultima_mensagem_em/ultima_mensagem_previa são mantidos pela trigger atendimento_tocar_conversa,
+  // disparada pelo insert da mensagem do contato (abaixo) — não precisa setar aqui.
   const { data: conversa, error: errConversa } = await db.from("atendimento_conversas")
     .upsert(
-      { escola_id: cfg.escola_id, telefone, contato_nome: nomeContato, ultima_mensagem_em: new Date().toISOString(), unidade_confirmada: true },
+      { escola_id: cfg.escola_id, telefone, contato_nome: nomeContato, unidade_confirmada: true },
       { onConflict: "escola_id,telefone" }
     )
     .select("id, modo")

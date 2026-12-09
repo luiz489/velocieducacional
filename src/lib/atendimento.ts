@@ -32,8 +32,21 @@ export type AtendimentoConversa = {
   contato_nome: string | null;
   modo: "ia" | "humano";
   status: "aberta" | "arquivada";
+  responsavel_id: string | null;
+  responsavel_nome: string | null;
   ultima_mensagem_em: string;
+  ultima_mensagem_previa: string | null;
+  lido_em: string | null;
   created_at: string;
+};
+
+export type AtendimentoRespostaRapida = {
+  id: string;
+  escola_id: string;
+  categoria: string;
+  titulo: string;
+  texto: string;
+  ordem: number;
 };
 
 export type AtendimentoMensagem = {

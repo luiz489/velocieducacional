@@ -1,21 +1,36 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
+  DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
+import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import {
   chamarAtendimentoConfigurar,
   enviarMensagemAtendimento,
   type AtendimentoConversa,
   type AtendimentoMensagem,
+  type AtendimentoRespostaRapida,
 } from "@/lib/atendimento";
-import { Bot, Loader2, MessageCircle, Send, User, UserCog } from "lucide-react";
+import {
+  Archive, ArchiveRestore, Bot, EyeOff, Loader2, MessageCircle, MessageSquareText,
+  Pencil, Plus, Search, Send, Trash2, User, UserCog,
+} from "lucide-react";
 
 type EstadoAtendimento = {
   habilitado: boolean;
@@ -23,6 +38,10 @@ type EstadoAtendimento = {
   instrucoes_extras: string | null;
   numero_teste: string | null;
 };
+
+type ConversaComExtra = AtendimentoConversa & { nao_lidas: number };
+
+type Aba = "todos" | "espera" | "andamento" | "meus";
 
 function nomeOuTelefone(c: AtendimentoConversa) {
   return c.contato_nome?.trim() || c.telefone;
@@ -35,11 +54,33 @@ function horaCurta(iso: string) {
   return mesmoDia ? d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString("pt-BR");
 }
 
+function normalizarBusca(s: string) {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+/** "Em espera" = ninguém assumiu e a IA não está respondendo; "Andamento" = a IA está atendendo ou
+ * alguém assumiu — mesma regra do Atendimento do Tênis. */
+function estaEmEspera(c: ConversaComExtra) {
+  return c.modo === "humano" && !c.responsavel_id;
+}
+
+function saudacaoAtual() {
+  const hora = new Date().getHours();
+  if (hora < 12) return "Bom dia";
+  if (hora < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
+function aplicarVariaveis(texto: string, conversa: AtendimentoConversa) {
+  return texto.replaceAll("{saudacao}", saudacaoAtual()).replaceAll("{nome}", conversa.contato_nome?.trim() || "");
+}
+
 export default function Atendimento() {
   const { escolaAtivaId } = useEscolaAtiva();
+  const { user } = useAuth();
   const qc = useQueryClient();
 
-  // --- Configuração (ligar/desligar IA, instruções extras) ---
+  // --- Configuração (ligar/desligar IA, instruções extras, número de teste) ---
   const { data: estado } = useQuery({
     queryKey: ["atendimento-status", escolaAtivaId],
     enabled: !!escolaAtivaId,
@@ -78,23 +119,100 @@ export default function Atendimento() {
 
   // --- Lista de conversas ---
   const [conversaId, setConversaId] = useState<string | null>(null);
+  const [busca, setBusca] = useState("");
+  const [aba, setAba] = useState<Aba>("todos");
+  const [verEncerradas, setVerEncerradas] = useState(false);
 
   const { data: conversas } = useQuery({
-    queryKey: ["atendimento-conversas", escolaAtivaId],
+    queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas],
     enabled: !!escolaAtivaId,
     refetchInterval: 10_000,
-    queryFn: async () => {
+    queryFn: async (): Promise<ConversaComExtra[]> => {
       const { data, error } = await supabase.from("atendimento_conversas" as any)
-        .select("*").eq("escola_id", escolaAtivaId!).eq("status", "aberta").order("ultima_mensagem_em", { ascending: false }).limit(50);
+        .select("*").eq("escola_id", escolaAtivaId!).eq("status", verEncerradas ? "arquivada" : "aberta")
+        .order("ultima_mensagem_em", { ascending: false }).limit(100);
       if (error) throw error;
-      return data as unknown as AtendimentoConversa[];
+      const base = (data ?? []) as unknown as AtendimentoConversa[];
+      if (base.length === 0) return [];
+
+      // Não lida: 1 query pra lista inteira, contando mensagens do contato depois de lido_em.
+      const ids = base.map((c) => c.id);
+      const { data: msgs } = await supabase.from("atendimento_mensagens" as any)
+        .select("conversa_id, created_at").eq("remetente", "contato").in("conversa_id", ids);
+      const lidoPorId = new Map(base.map((c) => [c.id, c.lido_em]));
+      const contagem = new Map<string, number>();
+      for (const m of (msgs ?? []) as { conversa_id: string; created_at: string }[]) {
+        const lido = lidoPorId.get(m.conversa_id);
+        if (lido && new Date(m.created_at).getTime() <= new Date(lido).getTime()) continue;
+        contagem.set(m.conversa_id, (contagem.get(m.conversa_id) ?? 0) + 1);
+      }
+
+      return base.map((c) => ({ ...c, nao_lidas: contagem.get(c.id) ?? 0 }));
     },
   });
 
+  const contagemEspera = useMemo(() => (conversas ?? []).filter(estaEmEspera).length, [conversas]);
+  const contagemAndamento = (conversas?.length ?? 0) - contagemEspera;
+  const contagemMeus = useMemo(() => (conversas ?? []).filter((c) => c.responsavel_id === user?.id).length, [conversas, user?.id]);
+
+  const conversasFiltradas = useMemo(() => {
+    const termoBusca = normalizarBusca(busca.trim());
+    const termoDigitos = busca.replace(/\D/g, "");
+    return (conversas ?? []).filter((c) => {
+      if (!verEncerradas) {
+        if (aba === "espera" && !estaEmEspera(c)) return false;
+        if (aba === "andamento" && estaEmEspera(c)) return false;
+        if (aba === "meus" && c.responsavel_id !== user?.id) return false;
+      }
+      if (!termoBusca) return true;
+      const nome = normalizarBusca(c.contato_nome ?? "");
+      return (
+        nome.includes(termoBusca) ||
+        (termoDigitos.length >= 3 && !c.telefone.includes("@lid") && c.telefone.replace(/\D/g, "").includes(termoDigitos))
+      );
+    });
+  }, [conversas, busca, aba, verEncerradas, user?.id]);
+
   useEffect(() => {
-    if (!conversaId && conversas && conversas.length > 0) setConversaId(conversas[0].id);
-  }, [conversas, conversaId]);
-  const conversaAtual = conversas?.find((c) => c.id === conversaId) ?? null;
+    if (conversaId && !conversasFiltradas.some((c) => c.id === conversaId)) setConversaId(null);
+  }, [conversasFiltradas, conversaId]);
+  const conversaAtual = conversasFiltradas.find((c) => c.id === conversaId) ?? null;
+
+  // Abrir a conversa marca como lida (campo é da conversa, compartilhado pela equipe).
+  const marcarVistaMut = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("atendimento_conversas" as any).update({ lido_em: new Date().toISOString() }).eq("id", id);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas] }),
+  });
+  useEffect(() => {
+    if (conversaId) marcarVistaMut.mutate(conversaId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversaId]);
+
+  const marcarNaoVistaMut = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("atendimento_conversas" as any).update({ lido_em: null }).eq("id", id);
+      if (error) throw new Error(error.message);
+    },
+    // Fecha a conversa: senão o efeito de "abrir marca como lida" marcaria de novo na hora.
+    onSuccess: () => { setConversaId(null); qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const statusMut = useMutation({
+    mutationFn: async (novoStatus: "aberta" | "arquivada") => {
+      const { error } = await supabase.from("atendimento_conversas" as any).update({ status: novoStatus }).eq("id", conversaId!);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: (_r, novoStatus) => {
+      toast.success(novoStatus === "arquivada" ? "Atendimento finalizado." : "Atendimento reaberto.");
+      setConversaId(null);
+      qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   // --- Mensagens da conversa selecionada ---
   const { data: mensagens } = useQuery({
@@ -114,10 +232,22 @@ export default function Atendimento() {
 
   const handoffMut = useMutation({
     mutationFn: async (modo: "ia" | "humano") => {
-      const { error } = await supabase.from("atendimento_conversas" as any).update({ modo }).eq("id", conversaId!);
+      // responsavel_nome é denormalizado (gravado agora, com o nome do usuário que está assumindo) em
+      // vez de lido via join: a RLS de profiles só deixa ver o PRÓPRIO nome pra usuário comum de escola.
+      let responsavelNome: string | null = null;
+      if (modo === "humano" && user?.id) {
+        const { data: perfil } = await supabase.from("profiles" as any).select("full_name").eq("id", user.id).maybeSingle();
+        responsavelNome = (perfil as { full_name: string | null } | null)?.full_name ?? null;
+      }
+      const patch: Record<string, unknown> = {
+        modo,
+        responsavel_id: modo === "humano" ? user?.id ?? null : null,
+        responsavel_nome: modo === "humano" ? responsavelNome : null,
+      };
+      const { error } = await supabase.from("atendimento_conversas" as any).update(patch).eq("id", conversaId!);
       if (error) throw new Error(error.message);
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas] }),
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -127,7 +257,7 @@ export default function Atendimento() {
     onSuccess: () => {
       setTexto("");
       qc.invalidateQueries({ queryKey: ["atendimento-mensagens", conversaId] });
-      qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId] });
+      qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -136,6 +266,54 @@ export default function Atendimento() {
     if (!texto.trim() || enviarMut.isPending) return;
     enviarMut.mutate();
   }
+
+  // --- Respostas rápidas ---
+  const { data: respostasRapidas } = useQuery({
+    queryKey: ["atendimento-respostas-rapidas", escolaAtivaId],
+    enabled: !!escolaAtivaId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("atendimento_respostas_rapidas" as any)
+        .select("*").eq("escola_id", escolaAtivaId!).order("categoria").order("ordem");
+      if (error) throw error;
+      return data as unknown as AtendimentoRespostaRapida[];
+    },
+  });
+  const categorias = useMemo(() => [...new Set((respostasRapidas ?? []).map((r) => r.categoria))], [respostasRapidas]);
+
+  const [dialogRespostasAberto, setDialogRespostasAberto] = useState(false);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [excluindoId, setExcluindoId] = useState<string | null>(null);
+  const [formCategoria, setFormCategoria] = useState("");
+  const [formTitulo, setFormTitulo] = useState("");
+  const [formTexto, setFormTexto] = useState("");
+
+  function cancelarEdicaoResposta() {
+    setEditandoId(null); setFormCategoria(""); setFormTitulo(""); setFormTexto("");
+  }
+  function iniciarEdicaoResposta(r: AtendimentoRespostaRapida) {
+    setEditandoId(r.id); setFormCategoria(r.categoria); setFormTitulo(r.titulo); setFormTexto(r.texto);
+  }
+
+  const salvarRespostaMut = useMutation({
+    mutationFn: async () => {
+      const payload = { escola_id: escolaAtivaId, categoria: formCategoria.trim() || "Geral", titulo: formTitulo.trim(), texto: formTexto.trim() };
+      const { error } = editandoId
+        ? await supabase.from("atendimento_respostas_rapidas" as any).update(payload).eq("id", editandoId)
+        : await supabase.from("atendimento_respostas_rapidas" as any).insert(payload);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => { cancelarEdicaoResposta(); qc.invalidateQueries({ queryKey: ["atendimento-respostas-rapidas", escolaAtivaId] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const excluirRespostaMut = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("atendimento_respostas_rapidas" as any).delete().eq("id", id);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["atendimento-respostas-rapidas", escolaAtivaId] }),
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   return (
     <div className="space-y-6 p-6">
@@ -211,28 +389,73 @@ export default function Atendimento() {
 
       <Card>
         <CardContent className="p-0">
-          <div className="grid grid-cols-1 sm:grid-cols-[280px_1fr] h-[600px]">
-            <div className="border-r overflow-y-auto">
-              {(conversas ?? []).map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setConversaId(c.id)}
-                  className={`block w-full border-b px-4 py-3 text-left transition hover:bg-muted ${conversaId === c.id ? "bg-muted" : ""}`}
+          <div className="grid grid-cols-1 sm:grid-cols-[300px_1fr] h-[640px]">
+            <div className="flex flex-col border-r">
+              <div className="space-y-2 border-b p-2">
+                <div className="relative">
+                  <Search className="absolute left-2 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                  <Input
+                    className="h-9 pl-7 text-sm"
+                    placeholder="Buscar por nome ou telefone…"
+                    value={busca}
+                    onChange={(e) => setBusca(e.target.value)}
+                  />
+                </div>
+                {!verEncerradas && (
+                  <Tabs value={aba} onValueChange={(v) => setAba(v as Aba)}>
+                    <TabsList className="grid h-8 w-full grid-cols-4">
+                      <TabsTrigger className="px-1 text-[11px]" value="todos">Todos</TabsTrigger>
+                      <TabsTrigger className="px-1 text-[11px]" value="espera">Espera{contagemEspera > 0 ? ` ${contagemEspera}` : ""}</TabsTrigger>
+                      <TabsTrigger className="px-1 text-[11px]" value="andamento">Em curso{contagemAndamento > 0 ? ` ${contagemAndamento}` : ""}</TabsTrigger>
+                      <TabsTrigger className="px-1 text-[11px]" value="meus">Meus{contagemMeus > 0 ? ` ${contagemMeus}` : ""}</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 w-full justify-start gap-1.5 px-2 text-xs text-muted-foreground"
+                  onClick={() => { setVerEncerradas((v) => !v); setConversaId(null); }}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate font-medium text-sm">{nomeOuTelefone(c)}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{horaCurta(c.ultima_mensagem_em)}</span>
-                  </div>
-                  <Badge variant={c.modo === "ia" ? "secondary" : "default"} className="mt-1 gap-1 text-[10px]">
-                    {c.modo === "ia" ? <Bot className="h-3 w-3" /> : <User className="h-3 w-3" />}
-                    {c.modo === "ia" ? "IA" : "Humano"}
-                  </Badge>
-                </button>
-              ))}
-              {(!conversas || conversas.length === 0) && (
-                <p className="p-4 text-sm text-muted-foreground">Nenhuma conversa ainda.</p>
-              )}
+                  {verEncerradas ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+                  {verEncerradas ? "Ver em aberto" : "Ver encerradas"}
+                </Button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto">
+                {conversasFiltradas.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setConversaId(c.id)}
+                    className={`block w-full border-b px-4 py-3 text-left transition hover:bg-muted ${conversaId === c.id ? "bg-muted" : ""}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`truncate text-sm ${c.nao_lidas > 0 ? "font-semibold" : "font-medium"}`}>{nomeOuTelefone(c)}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{horaCurta(c.ultima_mensagem_em)}</span>
+                    </div>
+                    {c.ultima_mensagem_previa && (
+                      <p className={`truncate text-xs ${c.nao_lidas > 0 ? "text-foreground/80" : "text-muted-foreground"}`}>
+                        {c.ultima_mensagem_previa}
+                      </p>
+                    )}
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <Badge variant={c.modo === "ia" ? "secondary" : "default"} className="gap-1 text-[10px]">
+                        {c.modo === "ia" ? <Bot className="h-3 w-3" /> : <User className="h-3 w-3" />}
+                        {c.modo === "ia" ? "IA" : c.responsavel_nome ?? "Humano"}
+                      </Badge>
+                      {c.nao_lidas > 0 && (
+                        <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
+                          {c.nao_lidas > 99 ? "99+" : c.nao_lidas}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                ))}
+                {conversasFiltradas.length === 0 && (
+                  <p className="p-4 text-sm text-muted-foreground">Nenhuma conversa {verEncerradas ? "encerrada" : "por aqui"}.</p>
+                )}
+              </div>
             </div>
 
             <div className="flex flex-col">
@@ -242,21 +465,40 @@ export default function Atendimento() {
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between border-b px-4 py-3">
-                    <div>
-                      <p className="font-medium">{nomeOuTelefone(conversaAtual)}</p>
-                      <p className="text-xs text-muted-foreground">{conversaAtual.telefone}</p>
+                  <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{nomeOuTelefone(conversaAtual)}</p>
+                      <p className="truncate text-xs text-muted-foreground">{conversaAtual.telefone}</p>
                     </div>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="gap-1.5"
-                      disabled={handoffMut.isPending}
-                      onClick={() => handoffMut.mutate(conversaAtual.modo === "ia" ? "humano" : "ia")}
-                    >
-                      <UserCog className="h-3.5 w-3.5" />
-                      {conversaAtual.modo === "ia" ? "Assumir atendimento" : "Devolver pra IA"}
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        size="icon" variant="ghost" className="h-8 w-8" title="Marcar como não lida"
+                        disabled={marcarNaoVistaMut.isPending}
+                        onClick={() => marcarNaoVistaMut.mutate(conversaAtual.id)}
+                      >
+                        <EyeOff className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="gap-1.5"
+                        disabled={handoffMut.isPending}
+                        onClick={() => handoffMut.mutate(conversaAtual.modo === "ia" ? "humano" : "ia")}
+                      >
+                        <UserCog className="h-3.5 w-3.5" />
+                        {conversaAtual.modo === "ia" ? "Assumir" : "Devolver pra IA"}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="gap-1.5"
+                        disabled={statusMut.isPending}
+                        onClick={() => statusMut.mutate(conversaAtual.status === "aberta" ? "arquivada" : "aberta")}
+                      >
+                        {conversaAtual.status === "aberta" ? <Archive className="h-3.5 w-3.5" /> : <ArchiveRestore className="h-3.5 w-3.5" />}
+                        {conversaAtual.status === "aberta" ? "Finalizar" : "Reabrir"}
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="flex-1 space-y-2 overflow-y-auto p-4">
@@ -283,6 +525,38 @@ export default function Atendimento() {
                   </div>
 
                   <div className="flex gap-2 border-t p-3">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button size="icon" variant="outline" title="Respostas rápidas">
+                          <MessageSquareText className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-56">
+                        {categorias.length === 0 && <DropdownMenuItem disabled>Nenhuma resposta cadastrada</DropdownMenuItem>}
+                        {categorias.map((cat) => (
+                          <DropdownMenuSub key={cat}>
+                            <DropdownMenuSubTrigger>{cat}</DropdownMenuSubTrigger>
+                            <DropdownMenuSubContent>
+                              {(respostasRapidas ?? []).filter((r) => r.categoria === cat).map((r) => (
+                                <DropdownMenuItem
+                                  key={r.id}
+                                  onClick={() => setTexto((prev) => {
+                                    const aplicado = aplicarVariaveis(r.texto, conversaAtual);
+                                    return prev ? `${prev} ${aplicado}` : aplicado;
+                                  })}
+                                >
+                                  {r.titulo}
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuSubContent>
+                          </DropdownMenuSub>
+                        ))}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onClick={() => setDialogRespostasAberto(true)}>
+                          Gerenciar respostas rápidas…
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                     <Textarea
                       rows={1}
                       className="min-h-9 resize-none"
@@ -301,6 +575,80 @@ export default function Atendimento() {
           </div>
         </CardContent>
       </Card>
+
+      <Dialog open={dialogRespostasAberto} onOpenChange={(open) => { setDialogRespostasAberto(open); if (!open) cancelarEdicaoResposta(); }}>
+        <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Respostas rápidas</DialogTitle>
+          </DialogHeader>
+
+          <div className="space-y-2 rounded-md border p-3">
+            <p className="text-sm font-medium">{editandoId ? "Editar resposta" : "Nova resposta"}</p>
+            <Input placeholder="Pasta (ex.: Matrícula)" value={formCategoria} onChange={(e) => setFormCategoria(e.target.value)} />
+            <Input placeholder="Título" value={formTitulo} onChange={(e) => setFormTitulo(e.target.value)} />
+            <Textarea
+              rows={3}
+              placeholder="Texto da resposta — use {saudacao} e {nome} se quiser"
+              value={formTexto}
+              onChange={(e) => setFormTexto(e.target.value)}
+            />
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                className="gap-1.5"
+                disabled={!formTitulo.trim() || !formTexto.trim() || salvarRespostaMut.isPending}
+                onClick={() => salvarRespostaMut.mutate()}
+              >
+                {salvarRespostaMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                {editandoId ? "Salvar" : "Adicionar"}
+              </Button>
+              {editandoId && <Button size="sm" variant="ghost" onClick={cancelarEdicaoResposta}>Cancelar</Button>}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {categorias.map((cat) => (
+              <div key={cat}>
+                <p className="mb-1 text-xs font-semibold uppercase text-muted-foreground">{cat}</p>
+                <div className="space-y-1">
+                  {(respostasRapidas ?? []).filter((r) => r.categoria === cat).map((r) => (
+                    <div key={r.id} className="flex items-center justify-between gap-2 rounded-md border p-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{r.titulo}</p>
+                        <p className="truncate text-xs text-muted-foreground">{r.texto}</p>
+                      </div>
+                      <div className="flex shrink-0 gap-1">
+                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => iniciarEdicaoResposta(r)}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setExcluindoId(r.id)}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {categorias.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma resposta cadastrada ainda.</p>}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!excluindoId} onOpenChange={(open) => !open && setExcluindoId(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir resposta rápida?</AlertDialogTitle>
+            <AlertDialogDescription>Essa ação não pode ser desfeita.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { if (excluindoId) excluirRespostaMut.mutate(excluindoId); setExcluindoId(null); }}>
+              Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

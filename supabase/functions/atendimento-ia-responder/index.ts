@@ -122,8 +122,8 @@ Deno.serve(async (req: Request) => {
     data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("") ?? "";
   if (!resposta.trim()) return json({ ok: false, erro: "Resposta vazia (possível bloqueio de safety)." }, 502);
 
+  // ultima_mensagem_em/ultima_mensagem_previa são mantidos pela trigger atendimento_tocar_conversa.
   await db.from("atendimento_mensagens").insert({ conversa_id: conversaId, remetente: "ia", conteudo: resposta });
-  await db.from("atendimento_conversas").update({ ultima_mensagem_em: new Date().toISOString() }).eq("id", conversaId);
 
   return json({ ok: true, resposta });
 });

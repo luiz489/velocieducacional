@@ -46,9 +46,9 @@ Deno.serve(async (req: Request) => {
   const { data: cfg } = await db.from("escolas_whatsapp_avisos").select("sessao").eq("escola_id", conversa.escola_id).eq("ativo", true).maybeSingle();
   if (!cfg) return json({ ok: false, erro: "O WhatsApp não está mais conectado para esta escola." }, 400);
 
+  // ultima_mensagem_em/ultima_mensagem_previa são mantidos pela trigger atendimento_tocar_conversa.
   const { error: errMsg } = await db.from("atendimento_mensagens").insert({ conversa_id: conversa.id, remetente: "humano", conteudo: texto });
   if (errMsg) return json({ ok: false, erro: "Falha ao gravar a mensagem." }, 500);
-  await db.from("atendimento_conversas").update({ ultima_mensagem_em: new Date().toISOString() }).eq("id", conversa.id);
 
   try {
     const segredo = await segredoN8n(db);
