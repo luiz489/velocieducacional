@@ -21,6 +21,30 @@ const json = (corpo: unknown, status = 200) =>
 
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 
+const N8N_RESOLVER_URL = Deno.env.get("ATENDIMENTO_N8N_RESOLVER_URL")
+  ?? "https://n8n.velociprime.com.br/webhook/whatsapp-atendimento-edu-resolver-contato";
+
+// WAHA às vezes só expõe o contato por um chat id interno "@lid" (sem relação com o número real) em vez
+// do "@c.us" baseado em telefone de verdade. A API do WAHA consegue resolver o @lid pro @c.us real na
+// maioria dos casos (achado em 09/12/2026) — usado só pra exibição mais legível na tela, nunca pra
+// enviar/casar mensagens (telefone continua sendo o chat id original). Best-effort: falha em silêncio,
+// tenta de novo na próxima mensagem (telefone_exibicao continua nulo).
+async function resolverTelefoneExibicao(segredo: string, sessao: string, contato: string): Promise<string | null> {
+  try {
+    const resp = await fetch(N8N_RESOLVER_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-automacao-secret": segredo },
+      body: JSON.stringify({ sessao, contato }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return typeof data?.numero === "string" ? data.numero : null;
+  } catch {
+    return null;
+  }
+}
+
 // deno-lint-ignore no-explicit-any
 type Linha = Record<string, any>;
 type Candidato = { escola_id: string; atendimento_ativo: boolean; instrucoes_extras: string | null; atendimento_numero_teste: string | null };
@@ -163,7 +187,7 @@ Deno.serve(async (req: Request) => {
       { escola_id: cfg.escola_id, telefone, contato_nome: nomeContato, unidade_confirmada: true },
       { onConflict: "escola_id,telefone" }
     )
-    .select("id, modo")
+    .select("id, modo, telefone_exibicao")
     .single();
   if (errConversa || !conversa) {
     return json({ ok: false, erro: errConversa?.message ?? "Falha ao gravar a conversa." }, 500);
@@ -172,6 +196,11 @@ Deno.serve(async (req: Request) => {
   // Se o contato já tinha nome e agora não veio, não apaga o nome conhecido.
   if (nomeContato) {
     await db.from("atendimento_conversas").update({ contato_nome: nomeContato }).eq("id", conversa.id);
+  }
+
+  if (telefone.endsWith("@lid") && !conversa.telefone_exibicao) {
+    const resolvido = await resolverTelefoneExibicao(segredoEsperado, sessao, telefone);
+    if (resolvido) await db.from("atendimento_conversas").update({ telefone_exibicao: resolvido }).eq("id", conversa.id);
   }
 
   await db.from("atendimento_mensagens").insert({ conversa_id: conversa.id, remetente: "contato", conteudo: texto });

@@ -43,8 +43,27 @@ type ConversaComExtra = AtendimentoConversa & { nao_lidas: number };
 
 type Aba = "todos" | "espera" | "andamento" | "meus";
 
+// telefone pode ser um chat id "cru" (@c.us/@lid) ou já um telefone normal; telefone_exibicao, quando
+// resolvido pela API do WAHA, é o número real por trás de um @lid (achado em 09/12/2026 — ver migration
+// atendimento_telefone_exibicao). Formata os dígitos (55+DDD+número) em "(DDD) 9XXXX-XXXX".
+function formatarTelefone(bruto: string): string {
+  const d = bruto.replace(/\D/g, "");
+  if (d.length >= 12 && d.startsWith("55")) {
+    const ddd = d.slice(2, 4);
+    const resto = d.slice(4);
+    return resto.length === 9 ? `(${ddd}) ${resto.slice(0, 5)}-${resto.slice(5)}` : `(${ddd}) ${resto.slice(0, 4)}-${resto.slice(4)}`;
+  }
+  return bruto;
+}
+
+function telefoneExibivel(c: AtendimentoConversa): string {
+  if (c.telefone_exibicao) return formatarTelefone(c.telefone_exibicao);
+  if (c.telefone.includes("@lid")) return "Número não identificado";
+  return formatarTelefone(c.telefone);
+}
+
 function nomeOuTelefone(c: AtendimentoConversa) {
-  return c.contato_nome?.trim() || c.telefone;
+  return c.contato_nome?.trim() || telefoneExibivel(c);
 }
 
 function horaCurta(iso: string) {
@@ -166,9 +185,10 @@ export default function Atendimento() {
       }
       if (!termoBusca) return true;
       const nome = normalizarBusca(c.contato_nome ?? "");
+      const foneParaBusca = c.telefone_exibicao ?? (c.telefone.includes("@lid") ? "" : c.telefone);
       return (
         nome.includes(termoBusca) ||
-        (termoDigitos.length >= 3 && !c.telefone.includes("@lid") && c.telefone.replace(/\D/g, "").includes(termoDigitos))
+        (termoDigitos.length >= 3 && foneParaBusca.replace(/\D/g, "").includes(termoDigitos))
       );
     });
   }, [conversas, busca, aba, verEncerradas, user?.id]);
@@ -468,7 +488,7 @@ export default function Atendimento() {
                   <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
                     <div className="min-w-0">
                       <p className="truncate font-medium">{nomeOuTelefone(conversaAtual)}</p>
-                      <p className="truncate text-xs text-muted-foreground">{conversaAtual.telefone}</p>
+                      <p className="truncate text-xs text-muted-foreground">{telefoneExibivel(conversaAtual)}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <Button

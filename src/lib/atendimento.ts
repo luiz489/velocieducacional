@@ -29,6 +29,7 @@ export type AtendimentoConversa = {
   id: string;
   escola_id: string;
   telefone: string;
+  telefone_exibicao: string | null;
   contato_nome: string | null;
   modo: "ia" | "humano";
   status: "aberta" | "arquivada";
