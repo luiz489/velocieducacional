@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger, DialogDescription } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -771,7 +772,7 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("escolas")
-        .select("id, nome, razao_social, modelo_avaliacao, logo_url, cnpj, cidade, uf, endereco, cep, telefone, email, campos_matricula_visiveis, dia_faturamento_automatico, carteirinha_qr_url, carteirinha_validade_meses, assinatura_padrao_path, assinatura_padrao_cargo, historico_orgao_regional, historico_ato_legal, historico_diretor_nome, historico_secretario_nome, historico_media_promocao")
+        .select("id, nome, razao_social, modelo_avaliacao, logo_url, cnpj, cidade, uf, endereco, cep, telefone, email, campos_matricula_visiveis, dia_faturamento_automatico, carteirinha_qr_url, carteirinha_validade_meses, assinatura_padrao_path, assinatura_padrao_cargo, cie, inep, historico_linha1, historico_linha2, historico_orgao_regional, historico_ato_legal, historico_observacoes, historico_diretor_nome, historico_diretor_rg, historico_secretario_nome, historico_secretario_rg")
         .eq("id", escolaId!)
         .single();
       if (error) throw error;
@@ -791,12 +792,19 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
   const [enviandoAssinatura, setEnviandoAssinatura] = useState(false);
   const [cargoAssinaturaPadrao, setCargoAssinaturaPadrao] = useState("Diretora");
   const [salvandoCargoAssinatura, setSalvandoCargoAssinatura] = useState(false);
+  const [historicoCie, setHistoricoCie] = useState("");
+  const [historicoInep, setHistoricoInep] = useState("");
+  const [historicoLinha1, setHistoricoLinha1] = useState("");
+  const [historicoLinha2, setHistoricoLinha2] = useState("");
   const [historicoOrgaoRegional, setHistoricoOrgaoRegional] = useState("");
   const [historicoAtoLegal, setHistoricoAtoLegal] = useState("");
+  const [historicoObservacoes, setHistoricoObservacoes] = useState("");
   const [historicoDiretorNome, setHistoricoDiretorNome] = useState("");
+  const [historicoDiretorRg, setHistoricoDiretorRg] = useState("");
   const [historicoSecretarioNome, setHistoricoSecretarioNome] = useState("");
-  const [historicoMediaPromocao, setHistoricoMediaPromocao] = useState("6.0");
+  const [historicoSecretarioRg, setHistoricoSecretarioRg] = useState("");
   const [salvandoHistorico, setSalvandoHistorico] = useState(false);
+  const [novoComponenteDiversificado, setNovoComponenteDiversificado] = useState("");
 
   useEffect(() => {
     if (escola) {
@@ -805,11 +813,17 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
       setCarteirinhaQr((escola as any).carteirinha_qr_url ?? "");
       setCarteirinhaValidade(String((escola as any).carteirinha_validade_meses ?? 12));
       setCargoAssinaturaPadrao((escola as any).assinatura_padrao_cargo ?? "Diretora");
+      setHistoricoCie((escola as any).cie ?? "");
+      setHistoricoInep((escola as any).inep ?? "");
+      setHistoricoLinha1((escola as any).historico_linha1 ?? "");
+      setHistoricoLinha2((escola as any).historico_linha2 ?? "");
       setHistoricoOrgaoRegional((escola as any).historico_orgao_regional ?? "");
       setHistoricoAtoLegal((escola as any).historico_ato_legal ?? "");
+      setHistoricoObservacoes((escola as any).historico_observacoes ?? "");
       setHistoricoDiretorNome((escola as any).historico_diretor_nome ?? "");
+      setHistoricoDiretorRg((escola as any).historico_diretor_rg ?? "");
       setHistoricoSecretarioNome((escola as any).historico_secretario_nome ?? "");
-      setHistoricoMediaPromocao(String((escola as any).historico_media_promocao ?? 6.0));
+      setHistoricoSecretarioRg((escola as any).historico_secretario_rg ?? "");
     }
   }, [escola]);
 
@@ -1019,26 +1033,57 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
 
   const salvarDadosHistoricoEscolar = async () => {
     if (!escolaId) return;
-    const media = Number(historicoMediaPromocao.replace(",", "."));
-    if (!Number.isFinite(media) || media < 0 || media > 10) {
-      toast.error("A média para promoção deve ser um número entre 0 e 10.");
-      return;
-    }
     setSalvandoHistorico(true);
     const { error } = await supabase
       .from("escolas")
       .update({
+        cie: historicoCie.trim() || null,
+        inep: historicoInep.trim() || null,
+        historico_linha1: historicoLinha1.trim() || null,
+        historico_linha2: historicoLinha2.trim() || null,
         historico_orgao_regional: historicoOrgaoRegional.trim() || null,
         historico_ato_legal: historicoAtoLegal.trim() || null,
+        historico_observacoes: historicoObservacoes.trim() || null,
         historico_diretor_nome: historicoDiretorNome.trim() || null,
+        historico_diretor_rg: historicoDiretorRg.trim() || null,
         historico_secretario_nome: historicoSecretarioNome.trim() || null,
-        historico_media_promocao: media,
+        historico_secretario_rg: historicoSecretarioRg.trim() || null,
       })
       .eq("id", escolaId);
     setSalvandoHistorico(false);
     if (error) { toast.error("Erro ao salvar: " + error.message); return; }
     toast.success("Dados do Histórico Escolar salvos.");
     qc.invalidateQueries({ queryKey: ["escola-parametros", escolaId] });
+  };
+
+  const { data: componentesDiversificados } = useQuery({
+    queryKey: ["historico-componentes-diversificados", escolaId],
+    enabled: !!escolaId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("historico_componentes_diversificados")
+        .select("id, nome, ordem")
+        .eq("escola_id", escolaId!)
+        .order("ordem");
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  const adicionarComponenteDiversificado = async () => {
+    const nome = novoComponenteDiversificado.trim();
+    if (!escolaId || !nome) return;
+    const ordem = (componentesDiversificados?.length ?? 0) > 0 ? Math.max(...componentesDiversificados!.map((c) => c.ordem)) + 1 : 0;
+    const { error } = await supabase.from("historico_componentes_diversificados").insert({ escola_id: escolaId, nome, ordem });
+    if (error) { toast.error("Erro ao adicionar: " + error.message); return; }
+    setNovoComponenteDiversificado("");
+    qc.invalidateQueries({ queryKey: ["historico-componentes-diversificados", escolaId] });
+  };
+
+  const removerComponenteDiversificado = async (id: string) => {
+    const { error } = await supabase.from("historico_componentes_diversificados").delete().eq("id", id);
+    if (error) { toast.error("Erro ao remover: " + error.message); return; }
+    qc.invalidateQueries({ queryKey: ["historico-componentes-diversificados", escolaId] });
   };
 
   return (
@@ -1245,8 +1290,31 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="historico-linha1">Linha 1 do cabeçalho (opcional)</Label>
+              <Input
+                id="historico-linha1"
+                className="mt-1"
+                placeholder="Escolas particulares costumam deixar em branco"
+                value={historicoLinha1}
+                onChange={(e) => setHistoricoLinha1(e.target.value)}
+                maxLength={160}
+              />
+            </div>
+            <div>
+              <Label htmlFor="historico-linha2">Linha 2 do cabeçalho (opcional)</Label>
+              <Input
+                id="historico-linha2"
+                className="mt-1"
+                value={historicoLinha2}
+                onChange={(e) => setHistoricoLinha2(e.target.value)}
+                maxLength={160}
+              />
+            </div>
+          </div>
           <div>
-            <Label htmlFor="historico-orgao-regional">Diretoria/Órgão regional de ensino</Label>
+            <Label htmlFor="historico-orgao-regional">Diretoria/Órgão regional de ensino (opcional)</Label>
             <Input
               id="historico-orgao-regional"
               className="mt-1"
@@ -1255,6 +1323,16 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
               onChange={(e) => setHistoricoOrgaoRegional(e.target.value)}
               maxLength={160}
             />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="historico-cie">CIE</Label>
+              <Input id="historico-cie" className="mt-1" value={historicoCie} onChange={(e) => setHistoricoCie(e.target.value)} maxLength={40} />
+            </div>
+            <div>
+              <Label htmlFor="historico-inep">INEP</Label>
+              <Input id="historico-inep" className="mt-1" value={historicoInep} onChange={(e) => setHistoricoInep(e.target.value)} maxLength={40} />
+            </div>
           </div>
           <div>
             <Label htmlFor="historico-ato-legal">Ato legal de criação da escola</Label>
@@ -1279,6 +1357,16 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
               />
             </div>
             <div>
+              <Label htmlFor="historico-diretor-rg">RG do(a) diretor(a)</Label>
+              <Input
+                id="historico-diretor-rg"
+                className="mt-1"
+                value={historicoDiretorRg}
+                onChange={(e) => setHistoricoDiretorRg(e.target.value)}
+                maxLength={40}
+              />
+            </div>
+            <div>
               <Label htmlFor="historico-secretario-nome">Nome do(a) secretário(a) de escola</Label>
               <Input
                 id="historico-secretario-nome"
@@ -1288,20 +1376,59 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
                 maxLength={160}
               />
             </div>
+            <div>
+              <Label htmlFor="historico-secretario-rg">RG do(a) secretário(a)</Label>
+              <Input
+                id="historico-secretario-rg"
+                className="mt-1"
+                value={historicoSecretarioRg}
+                onChange={(e) => setHistoricoSecretarioRg(e.target.value)}
+                maxLength={40}
+              />
+            </div>
           </div>
-          <div className="max-w-xs">
-            <Label htmlFor="historico-media-promocao">Média para promoção</Label>
-            <Input
-              id="historico-media-promocao"
+          <div>
+            <Label htmlFor="historico-observacoes">Observações e Fundamentação Legal</Label>
+            <Textarea
+              id="historico-observacoes"
               className="mt-1"
-              value={historicoMediaPromocao}
-              onChange={(e) => setHistoricoMediaPromocao(e.target.value)}
-              maxLength={4}
+              rows={5}
+              placeholder={'Ex: Escala de Avaliação: notas numéricas de 0,0 a 10,0, sendo 5,0 a média mínima para aprovação. Legenda: "F" = componente avaliado só por frequência.'}
+              value={historicoObservacoes}
+              onChange={(e) => setHistoricoObservacoes(e.target.value)}
             />
           </div>
           <Button type="button" variant="outline" disabled={salvandoHistorico} onClick={salvarDadosHistoricoEscolar}>
             Salvar
           </Button>
+
+          <div className="pt-2 border-t">
+            <Label>Parte Diversificada / Inova Educação</Label>
+            <p className="text-xs text-muted-foreground mt-1">
+              Lista padrão usada em todo ano novo do Histórico Escolar. Edite aqui pra acrescentar ou tirar itens.
+            </p>
+            <div className="mt-2 space-y-2">
+              {componentesDiversificados?.map((c) => (
+                <div key={c.id} className="flex items-center gap-2">
+                  <div className="flex-1 text-sm border rounded-md px-3 py-2 bg-muted/30">{c.nome}</div>
+                  <Button variant="ghost" size="icon" className="text-destructive" onClick={() => removerComponenteDiversificado(c.id)}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+              <div className="flex gap-2 max-w-md">
+                <Input
+                  placeholder="Ex: Projeto de Vida"
+                  value={novoComponenteDiversificado}
+                  onChange={(e) => setNovoComponenteDiversificado(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); adicionarComponenteDiversificado(); } }}
+                />
+                <Button type="button" variant="outline" onClick={adicionarComponenteDiversificado}>
+                  <Plus className="h-4 w-4 mr-2" />Adicionar
+                </Button>
+              </div>
+            </div>
+          </div>
         </CardContent>
       </Card>
 

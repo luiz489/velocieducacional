@@ -35,6 +35,7 @@ export type AlunoCamposDefaultValues = {
   email_responsavel?: string | null;
   status?: string;
   ra_censo?: string | null;
+  rg?: string | null;
   nome_pai?: string | null;
   nome_mae?: string | null;
   telefone_pai?: string | null;
@@ -343,6 +344,12 @@ export function AlunoCamposFieldset({
                 <Input id="ra_censo" name="ra_censo" placeholder="Código do INEP/Censo" className="mt-1" defaultValue={defaultValues?.ra_censo || ""} />
               </div>
             )}
+            {mostrarRaCenso && (
+              <div>
+                <Label htmlFor="rg">RG do(a) aluno(a)</Label>
+                <Input id="rg" name="rg" className="mt-1" defaultValue={defaultValues?.rg || ""} />
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -495,6 +502,7 @@ export function lerAlunoCamposDeFormData(fd: FormData) {
     email_responsavel: (fd.get("email") as string) || null,
     status: (fd.get("status") as string) || "Ativo",
     ra_censo: (fd.get("ra_censo") as string) || null,
+    rg: (fd.get("rg") as string) || null,
     nome_pai: (fd.get("nome_pai") as string) || null,
     nome_mae: (fd.get("nome_mae") as string) || null,
     telefone_pai: (fd.get("telefone_pai") as string) || null,

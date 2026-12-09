@@ -463,6 +463,7 @@ export type Database = {
           responsavel_rg_data_emissao: string | null
           responsavel_rg_orgao_emissor: string | null
           responsavel_uf: string | null
+          rg: string | null
           status: string
           telefone_mae: string | null
           telefone_pai: string | null
@@ -509,6 +510,7 @@ export type Database = {
           responsavel_rg_data_emissao?: string | null
           responsavel_rg_orgao_emissor?: string | null
           responsavel_uf?: string | null
+          rg?: string | null
           status?: string
           telefone_mae?: string | null
           telefone_pai?: string | null
@@ -554,6 +556,7 @@ export type Database = {
           responsavel_rg_data_emissao?: string | null
           responsavel_rg_orgao_emissor?: string | null
           responsavel_uf?: string | null
+          rg?: string | null
           status?: string
           telefone_mae?: string | null
           telefone_pai?: string | null
@@ -876,6 +879,169 @@ export type Database = {
           },
           {
             foreignKeyName: "assinaturas_documentos_excluidas_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpis_por_escola"
+            referencedColumns: ["escola_id"]
+          },
+        ]
+      }
+      atendimento_conversas: {
+        Row: {
+          contato_nome: string | null
+          created_at: string
+          escola_id: string
+          id: string
+          lido_em: string | null
+          modo: string
+          responsavel_id: string | null
+          responsavel_nome: string | null
+          status: string
+          telefone: string
+          ultima_mensagem_em: string
+          ultima_mensagem_previa: string | null
+          unidade_confirmada: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          contato_nome?: string | null
+          created_at?: string
+          escola_id: string
+          id?: string
+          lido_em?: string | null
+          modo?: string
+          responsavel_id?: string | null
+          responsavel_nome?: string | null
+          status?: string
+          telefone: string
+          ultima_mensagem_em?: string
+          ultima_mensagem_previa?: string | null
+          unidade_confirmada?: boolean
+        }
+        Update: {
+          contato_nome?: string | null
+          created_at?: string
+          escola_id?: string
+          id?: string
+          lido_em?: string | null
+          modo?: string
+          responsavel_id?: string | null
+          responsavel_nome?: string | null
+          status?: string
+          telefone?: string
+          ultima_mensagem_em?: string
+          ultima_mensagem_previa?: string | null
+          unidade_confirmada?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "atendimento_conversas_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "escolas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "atendimento_conversas_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "v_clientes_resumo"
+            referencedColumns: ["escola_id"]
+          },
+          {
+            foreignKeyName: "atendimento_conversas_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpis_por_escola"
+            referencedColumns: ["escola_id"]
+          },
+        ]
+      }
+      atendimento_mensagens: {
+        Row: {
+          anexo_url: string | null
+          conteudo: string
+          conversa_id: string
+          created_at: string
+          id: string
+          remetente: string
+        }
+        ComputedFields: never
+        Insert: {
+          anexo_url?: string | null
+          conteudo: string
+          conversa_id: string
+          created_at?: string
+          id?: string
+          remetente: string
+        }
+        Update: {
+          anexo_url?: string | null
+          conteudo?: string
+          conversa_id?: string
+          created_at?: string
+          id?: string
+          remetente?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "atendimento_mensagens_conversa_id_fkey"
+            columns: ["conversa_id"]
+            isOneToOne: false
+            referencedRelation: "atendimento_conversas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      atendimento_respostas_rapidas: {
+        Row: {
+          categoria: string
+          created_at: string
+          escola_id: string
+          id: string
+          ordem: number
+          texto: string
+          titulo: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          categoria: string
+          created_at?: string
+          escola_id: string
+          id?: string
+          ordem?: number
+          texto: string
+          titulo: string
+          updated_at?: string
+        }
+        Update: {
+          categoria?: string
+          created_at?: string
+          escola_id?: string
+          id?: string
+          ordem?: number
+          texto?: string
+          titulo?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "atendimento_respostas_rapidas_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "escolas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "atendimento_respostas_rapidas_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "v_clientes_resumo"
+            referencedColumns: ["escola_id"]
+          },
+          {
+            foreignKeyName: "atendimento_respostas_rapidas_escola_id_fkey"
             columns: ["escola_id"]
             isOneToOne: false
             referencedRelation: "v_kpis_por_escola"
@@ -3339,6 +3505,7 @@ export type Database = {
           carteirinha_validade_meses: number
           cep: string | null
           cidade: string | null
+          cie: string | null
           cnpj: string | null
           codigo: string | null
           criado_em: string
@@ -3348,10 +3515,16 @@ export type Database = {
           grupo_economico_id: string | null
           historico_ato_legal: string | null
           historico_diretor_nome: string | null
+          historico_diretor_rg: string | null
+          historico_linha1: string | null
+          historico_linha2: string | null
           historico_media_promocao: number
+          historico_observacoes: string | null
           historico_orgao_regional: string | null
           historico_secretario_nome: string | null
+          historico_secretario_rg: string | null
           id: string
+          inep: string | null
           logo_url: string | null
           modelo_avaliacao: string
           nome: string
@@ -3376,6 +3549,7 @@ export type Database = {
           carteirinha_validade_meses?: number
           cep?: string | null
           cidade?: string | null
+          cie?: string | null
           cnpj?: string | null
           codigo?: string | null
           criado_em?: string
@@ -3385,10 +3559,16 @@ export type Database = {
           grupo_economico_id?: string | null
           historico_ato_legal?: string | null
           historico_diretor_nome?: string | null
+          historico_diretor_rg?: string | null
+          historico_linha1?: string | null
+          historico_linha2?: string | null
           historico_media_promocao?: number
+          historico_observacoes?: string | null
           historico_orgao_regional?: string | null
           historico_secretario_nome?: string | null
+          historico_secretario_rg?: string | null
           id?: string
+          inep?: string | null
           logo_url?: string | null
           modelo_avaliacao?: string
           nome: string
@@ -3412,6 +3592,7 @@ export type Database = {
           carteirinha_validade_meses?: number
           cep?: string | null
           cidade?: string | null
+          cie?: string | null
           cnpj?: string | null
           codigo?: string | null
           criado_em?: string
@@ -3421,10 +3602,16 @@ export type Database = {
           grupo_economico_id?: string | null
           historico_ato_legal?: string | null
           historico_diretor_nome?: string | null
+          historico_diretor_rg?: string | null
+          historico_linha1?: string | null
+          historico_linha2?: string | null
           historico_media_promocao?: number
+          historico_observacoes?: string | null
           historico_orgao_regional?: string | null
           historico_secretario_nome?: string | null
+          historico_secretario_rg?: string | null
           id?: string
+          inep?: string | null
           logo_url?: string | null
           modelo_avaliacao?: string
           nome?: string
@@ -3578,24 +3765,33 @@ export type Database = {
       }
       escolas_whatsapp_avisos: {
         Row: {
+          atendimento_ativo: boolean
+          atendimento_numero_teste: string | null
           ativo: boolean
           created_at: string
           escola_id: string
+          instrucoes_extras: string | null
           sessao: string
           updated_at: string
         }
         ComputedFields: never
         Insert: {
+          atendimento_ativo?: boolean
+          atendimento_numero_teste?: string | null
           ativo?: boolean
           created_at?: string
           escola_id: string
+          instrucoes_extras?: string | null
           sessao: string
           updated_at?: string
         }
         Update: {
+          atendimento_ativo?: boolean
+          atendimento_numero_teste?: string | null
           ativo?: boolean
           created_at?: string
           escola_id?: string
+          instrucoes_extras?: string | null
           sessao?: string
           updated_at?: string
         }
@@ -4642,19 +4838,69 @@ export type Database = {
         }
         Relationships: []
       }
+      historico_componentes_diversificados: {
+        Row: {
+          created_at: string
+          escola_id: string
+          id: string
+          nome: string
+          ordem: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          escola_id: string
+          id?: string
+          nome: string
+          ordem?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          escola_id?: string
+          id?: string
+          nome?: string
+          ordem?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "historico_componentes_diversificados_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "escolas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "historico_componentes_diversificados_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "v_clientes_resumo"
+            referencedColumns: ["escola_id"]
+          },
+          {
+            foreignKeyName: "historico_componentes_diversificados_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpis_por_escola"
+            referencedColumns: ["escola_id"]
+          },
+        ]
+      }
       historico_escolar_anos: {
         Row: {
           aluno_id: string
           ano_letivo: number
-          carga_horaria_bnc: string | null
-          carga_horaria_diversificada: string | null
           carga_horaria_total: string | null
           created_at: string
           escola_id: string
           estabelecimento: string
+          frequencia_percentual: string | null
           id: string
           matricula_id: string | null
           municipio: string | null
+          resultado_final: string | null
           serie: string
           uf: string | null
           updated_at: string
@@ -4663,15 +4909,15 @@ export type Database = {
         Insert: {
           aluno_id: string
           ano_letivo: number
-          carga_horaria_bnc?: string | null
-          carga_horaria_diversificada?: string | null
           carga_horaria_total?: string | null
           created_at?: string
           escola_id: string
           estabelecimento: string
+          frequencia_percentual?: string | null
           id?: string
           matricula_id?: string | null
           municipio?: string | null
+          resultado_final?: string | null
           serie: string
           uf?: string | null
           updated_at?: string
@@ -4679,15 +4925,15 @@ export type Database = {
         Update: {
           aluno_id?: string
           ano_letivo?: number
-          carga_horaria_bnc?: string | null
-          carga_horaria_diversificada?: string | null
           carga_horaria_total?: string | null
           created_at?: string
           escola_id?: string
           estabelecimento?: string
+          frequencia_percentual?: string | null
           id?: string
           matricula_id?: string | null
           municipio?: string | null
+          resultado_final?: string | null
           serie?: string
           uf?: string | null
           updated_at?: string
@@ -4760,6 +5006,7 @@ export type Database = {
       }
       historico_escolar_notas: {
         Row: {
+          area_conhecimento: string
           created_at: string
           disciplina: string
           historico_ano_id: string
@@ -4770,6 +5017,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          area_conhecimento?: string
           created_at?: string
           disciplina: string
           historico_ano_id: string
@@ -4779,6 +5027,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          area_conhecimento?: string
           created_at?: string
           disciplina?: string
           historico_ano_id?: string
@@ -7310,6 +7559,133 @@ export type Database = {
         }
         Relationships: []
       }
+      suporte_chamados: {
+        Row: {
+          anexos: string[]
+          created_at: string
+          descricao: string
+          escola_id: string | null
+          id: string
+          pergunta_origem: string | null
+          resposta_admin: string | null
+          status: string
+          tipo: string
+          updated_at: string
+          usuario_email: string | null
+          usuario_id: string | null
+          usuario_nome: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          anexos?: string[]
+          created_at?: string
+          descricao: string
+          escola_id?: string | null
+          id?: string
+          pergunta_origem?: string | null
+          resposta_admin?: string | null
+          status?: string
+          tipo: string
+          updated_at?: string
+          usuario_email?: string | null
+          usuario_id?: string | null
+          usuario_nome?: string | null
+        }
+        Update: {
+          anexos?: string[]
+          created_at?: string
+          descricao?: string
+          escola_id?: string | null
+          id?: string
+          pergunta_origem?: string | null
+          resposta_admin?: string | null
+          status?: string
+          tipo?: string
+          updated_at?: string
+          usuario_email?: string | null
+          usuario_id?: string | null
+          usuario_nome?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "suporte_chamados_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "escolas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "suporte_chamados_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "v_clientes_resumo"
+            referencedColumns: ["escola_id"]
+          },
+          {
+            foreignKeyName: "suporte_chamados_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpis_por_escola"
+            referencedColumns: ["escola_id"]
+          },
+        ]
+      }
+      suporte_perguntas: {
+        Row: {
+          created_at: string
+          erro: string | null
+          escola_id: string | null
+          id: string
+          pergunta: string
+          resposta: string | null
+          usuario_id: string | null
+          usuario_nome: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          erro?: string | null
+          escola_id?: string | null
+          id?: string
+          pergunta: string
+          resposta?: string | null
+          usuario_id?: string | null
+          usuario_nome?: string | null
+        }
+        Update: {
+          created_at?: string
+          erro?: string | null
+          escola_id?: string | null
+          id?: string
+          pergunta?: string
+          resposta?: string | null
+          usuario_id?: string | null
+          usuario_nome?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "suporte_perguntas_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "escolas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "suporte_perguntas_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "v_clientes_resumo"
+            referencedColumns: ["escola_id"]
+          },
+          {
+            foreignKeyName: "suporte_perguntas_escola_id_fkey"
+            columns: ["escola_id"]
+            isOneToOne: false
+            referencedRelation: "v_kpis_por_escola"
+            referencedColumns: ["escola_id"]
+          },
+        ]
+      }
       turmas: {
         Row: {
           ano_letivo: number
@@ -8510,6 +8886,7 @@ export type Database = {
       }
     }
     Functions: {
+      _coletar_chunk_dm: { Args: { p_req_id: number }; Returns: undefined }
       app_sessao_staff: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -8529,6 +8906,12 @@ export type Database = {
           p_imagem: string
         }
         Returns: undefined
+      }
+      atendimento_resolver_unidade_por_telefone: {
+        Args: { p_escola_ids: string[]; p_telefone: string }
+        Returns: {
+          escola_id: string
+        }[]
       }
       atualizar_filial:
         | {

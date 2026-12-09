@@ -21,12 +21,18 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { FileDown, Pencil, Plus, Trash2 } from "lucide-react";
 
-const DISCIPLINAS_PADRAO = [
-  "Lingua Portuguesa", "História", "Geografia", "Ciências", "Matemática",
-  "Educação Física", "Arte", "Lingua Estrangeira Moderna (Inglês)", "Ensino Religioso",
+// Mesma lista fixa da Base Nacional Comum usada em src/lib/relatorios.ts (gerarHistoricoEscolarPDF) -
+// só a Parte Diversificada / Inova Educação é configurável por escola.
+const AREAS_BNC = [
+  { area: "Linguagens", componentes: ["Língua Portuguesa", "Arte", "Educação Física", "Língua Inglesa"] },
+  { area: "Matemática", componentes: ["Matemática"] },
+  { area: "Ciências da Natureza", componentes: ["Ciências"] },
+  { area: "Ciências Humanas", componentes: ["História", "Geografia"] },
+  { area: "Ensino Religioso", componentes: ["Ensino Religioso"] },
 ];
+const AREA_DIVERSIFICADA = "Parte Diversificada / Inova Educação";
 
-type Nota = { disciplina: string; nota: string };
+type Nota = { disciplina: string; area_conhecimento: string; nota: string };
 
 type AnoForm = {
   id: string | null;
@@ -35,13 +41,19 @@ type AnoForm = {
   estabelecimento: string;
   municipio: string;
   uf: string;
-  carga_horaria_bnc: string;
-  carga_horaria_diversificada: string;
   carga_horaria_total: string;
+  frequencia_percentual: string;
+  resultado_final: string;
   notas: Nota[];
 };
 
-function anoFormVazio(defaults: { estabelecimento: string; municipio: string; uf: string }): AnoForm {
+function notasPadrao(componentesDiversificados: string[]): Nota[] {
+  const bnc = AREAS_BNC.flatMap((g) => g.componentes.map((disciplina) => ({ disciplina, area_conhecimento: g.area, nota: "" })));
+  const diversificada = componentesDiversificados.map((disciplina) => ({ disciplina, area_conhecimento: AREA_DIVERSIFICADA, nota: "" }));
+  return [...bnc, ...diversificada];
+}
+
+function anoFormVazio(defaults: { estabelecimento: string; municipio: string; uf: string; componentesDiversificados: string[] }): AnoForm {
   return {
     id: null,
     ano_letivo: "",
@@ -49,10 +61,10 @@ function anoFormVazio(defaults: { estabelecimento: string; municipio: string; uf
     estabelecimento: defaults.estabelecimento,
     municipio: defaults.municipio,
     uf: defaults.uf,
-    carga_horaria_bnc: "",
-    carga_horaria_diversificada: "",
     carga_horaria_total: "",
-    notas: DISCIPLINAS_PADRAO.map((disciplina) => ({ disciplina, nota: "" })),
+    frequencia_percentual: "",
+    resultado_final: "",
+    notas: notasPadrao(defaults.componentesDiversificados),
   };
 }
 
@@ -73,6 +85,7 @@ export default function HistoricoEscolar() {
   const [anoReferencia, setAnoReferencia] = useState(String(new Date().getFullYear()));
   const [cidadeEmissao, setCidadeEmissao] = useState("");
   const [dataEmissao, setDataEmissao] = useState(new Date().toISOString().slice(0, 10));
+  const [codigoAutenticacao, setCodigoAutenticacao] = useState("");
 
   const { data: alunos } = useQuery({
     queryKey: ["alunos-historico-escolar", escolaAtivaId],
@@ -90,7 +103,7 @@ export default function HistoricoEscolar() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("alunos")
-        .select("id, nome, data_nascimento, ra_censo, nacionalidade, naturalidade_cidade, naturalidade_uf")
+        .select("id, nome, data_nascimento, ra_censo, rg, nacionalidade, naturalidade_cidade, naturalidade_uf, nome_mae, nome_pai")
         .eq("id", alunoId)
         .single();
       if (error) throw error;
@@ -104,11 +117,25 @@ export default function HistoricoEscolar() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("escolas")
-        .select("nome, endereco, bairro, cidade, uf, cep, telefone, historico_orgao_regional, historico_ato_legal, historico_diretor_nome, historico_secretario_nome, historico_media_promocao")
+        .select("nome, endereco, bairro, cidade, uf, cep, telefone, cie, inep, historico_linha1, historico_linha2, historico_orgao_regional, historico_ato_legal, historico_observacoes, historico_diretor_nome, historico_diretor_rg, historico_secretario_nome, historico_secretario_rg")
         .eq("id", escolaAtivaId!)
         .single();
       if (error) throw error;
       return data;
+    },
+  });
+
+  const { data: componentesDiversificados } = useQuery({
+    queryKey: ["historico-componentes-diversificados", escolaAtivaId],
+    enabled: !!escolaAtivaId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("historico_componentes_diversificados")
+        .select("nome")
+        .eq("escola_id", escolaAtivaId!)
+        .order("ordem");
+      if (error) throw error;
+      return data.map((c) => c.nome);
     },
   });
 
@@ -118,7 +145,7 @@ export default function HistoricoEscolar() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("historico_escolar_anos")
-        .select("id, ano_letivo, serie, estabelecimento, municipio, uf, carga_horaria_bnc, carga_horaria_diversificada, carga_horaria_total, historico_escolar_notas ( disciplina, nota, ordem )")
+        .select("id, ano_letivo, serie, estabelecimento, municipio, uf, carga_horaria_total, frequencia_percentual, resultado_final, historico_escolar_notas ( disciplina, area_conhecimento, nota, ordem )")
         .eq("aluno_id", alunoId)
         .order("ano_letivo");
       if (error) throw error;
@@ -144,7 +171,10 @@ export default function HistoricoEscolar() {
     : "";
 
   const abrirNovoAno = () => {
-    setAnoForm(anoFormVazio({ estabelecimento: escola?.nome ?? "", municipio: escola?.cidade ?? "", uf: escola?.uf ?? "" }));
+    setAnoForm(anoFormVazio({
+      estabelecimento: escola?.nome ?? "", municipio: escola?.cidade ?? "", uf: escola?.uf ?? "",
+      componentesDiversificados: componentesDiversificados ?? [],
+    }));
     setAnoDialogOpen(true);
   };
 
@@ -157,10 +187,12 @@ export default function HistoricoEscolar() {
       estabelecimento: ano.estabelecimento,
       municipio: ano.municipio ?? "",
       uf: ano.uf ?? "",
-      carga_horaria_bnc: ano.carga_horaria_bnc ?? "",
-      carga_horaria_diversificada: ano.carga_horaria_diversificada ?? "",
       carga_horaria_total: ano.carga_horaria_total ?? "",
-      notas: ordenadas.length > 0 ? ordenadas.map((n) => ({ disciplina: n.disciplina, nota: n.nota ?? "" })) : DISCIPLINAS_PADRAO.map((disciplina) => ({ disciplina, nota: "" })),
+      frequencia_percentual: ano.frequencia_percentual ?? "",
+      resultado_final: ano.resultado_final ?? "",
+      notas: ordenadas.length > 0
+        ? ordenadas.map((n) => ({ disciplina: n.disciplina, area_conhecimento: n.area_conhecimento, nota: n.nota ?? "" }))
+        : notasPadrao(componentesDiversificados ?? []),
     });
     setAnoDialogOpen(true);
   };
@@ -189,9 +221,9 @@ export default function HistoricoEscolar() {
           estabelecimento: anoForm.estabelecimento.trim(),
           municipio: anoForm.municipio.trim() || null,
           uf: anoForm.uf.trim() || null,
-          carga_horaria_bnc: anoForm.carga_horaria_bnc.trim() || null,
-          carga_horaria_diversificada: anoForm.carga_horaria_diversificada.trim() || null,
           carga_horaria_total: anoForm.carga_horaria_total.trim() || null,
+          frequencia_percentual: anoForm.frequencia_percentual.trim() || null,
+          resultado_final: anoForm.resultado_final.trim() || null,
         },
         { onConflict: "aluno_id,ano_letivo" },
       )
@@ -210,6 +242,7 @@ export default function HistoricoEscolar() {
           notasValidas.map((n, i) => ({
             historico_ano_id: anoSalvo.id,
             disciplina: n.disciplina.trim(),
+            area_conhecimento: n.area_conhecimento,
             nota: n.nota.trim() || null,
             ordem: i,
           })),
@@ -253,23 +286,44 @@ export default function HistoricoEscolar() {
       toast.error("Informe a série/ano seguinte (para onde o aluno vai, ou está apto a ir).");
       return;
     }
+
+    // A lista de linhas da Parte Diversificada no PDF é o catálogo da escola, mas sem perder itens
+    // que algum ano tenha de forma avulsa (adicionados só ali, sem entrar no catálogo).
+    const catalogo = componentesDiversificados ?? [];
+    const avulsos = new Set<string>();
+    for (const a of anosSalvos) {
+      for (const n of a.historico_escolar_notas) {
+        if (n.area_conhecimento === AREA_DIVERSIFICADA && !catalogo.includes(n.disciplina)) avulsos.add(n.disciplina);
+      }
+    }
+    const componentesDiversificadosFinal = [...catalogo, ...avulsos];
+
     gerarHistoricoEscolarPDF({
       escola: {
         nome: escola.nome ?? "",
+        cie: escola.cie ?? "",
+        inep: escola.inep ?? "",
+        linha1: escola.historico_linha1 ?? "",
+        linha2: escola.historico_linha2 ?? "",
         orgao_regional: escola.historico_orgao_regional ?? "",
         ato_legal: escola.historico_ato_legal ?? "",
         endereco: enderecoEscolaFormatado,
+        observacoes: escola.historico_observacoes ?? "",
         diretor_nome: escola.historico_diretor_nome ?? "",
+        diretor_rg: escola.historico_diretor_rg ?? "",
         secretario_nome: escola.historico_secretario_nome ?? "",
-        media_promocao: Number(escola.historico_media_promocao ?? 6),
+        secretario_rg: escola.historico_secretario_rg ?? "",
       },
       aluno: {
         nome: aluno.nome,
         data_nascimento: aluno.data_nascimento,
         ra: aluno.ra_censo ?? "",
+        rg: aluno.rg ?? "",
         nacionalidade: aluno.nacionalidade ?? "",
         naturalidade_cidade: aluno.naturalidade_cidade ?? "",
         naturalidade_uf: aluno.naturalidade_uf ?? "",
+        nome_mae: aluno.nome_mae ?? "",
+        nome_pai: aluno.nome_pai ?? "",
       },
       anos: anosSalvos.map((a) => ({
         ano_letivo: a.ano_letivo,
@@ -277,19 +331,23 @@ export default function HistoricoEscolar() {
         estabelecimento: a.estabelecimento,
         municipio: a.municipio ?? "",
         uf: a.uf ?? "",
-        carga_horaria_bnc: a.carga_horaria_bnc ?? "",
-        carga_horaria_diversificada: a.carga_horaria_diversificada ?? "",
         carga_horaria_total: a.carga_horaria_total ?? "",
+        frequencia_percentual: a.frequencia_percentual ?? "",
+        resultado_final: a.resultado_final ?? "",
         notas: [...a.historico_escolar_notas].sort((x, y) => x.ordem - y.ordem).map((n) => ({ disciplina: n.disciplina, nota: n.nota ?? "" })),
       })),
+      componentesDiversificados: componentesDiversificadosFinal,
       tipo: tipoDocumento,
       serie_concluida_ou_atual: serieAtual.trim(),
       serie_seguinte: serieSeguinte.trim(),
       ano_referencia: Number(anoReferencia) || new Date().getFullYear(),
       cidade_emissao: cidadeEmissao.trim(),
       data_emissao: dataEmissao,
+      codigo_autenticacao: codigoAutenticacao.trim(),
     });
   };
+
+  const notasComIndice = anoForm?.notas.map((n, i) => ({ ...n, i })) ?? [];
 
   return (
     <div className="space-y-6">
@@ -317,17 +375,19 @@ export default function HistoricoEscolar() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Dados do(a) Aluno(a)</CardTitle>
-              {(!aluno.ra_censo || !aluno.naturalidade_cidade) && (
+              {(!aluno.ra_censo || !aluno.rg || !aluno.naturalidade_cidade) && (
                 <CardDescription className="text-amber-600">
-                  RA e/ou naturalidade não preenchidos no cadastro. Edite o cadastro do aluno em Alunos para completar.
+                  RA, RG e/ou naturalidade não preenchidos no cadastro. Edite o cadastro do aluno em Alunos para completar.
                 </CardDescription>
               )}
             </CardHeader>
             <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
               <div><div className="text-muted-foreground text-xs">Nascimento</div>{aluno.data_nascimento ? new Date(aluno.data_nascimento + "T00:00:00").toLocaleDateString("pt-BR") : "—"}</div>
-              <div><div className="text-muted-foreground text-xs">RA/RG</div>{aluno.ra_censo || "—"}</div>
+              <div><div className="text-muted-foreground text-xs">RA</div>{aluno.ra_censo || "—"}</div>
+              <div><div className="text-muted-foreground text-xs">RG</div>{aluno.rg || "—"}</div>
               <div><div className="text-muted-foreground text-xs">Nacionalidade</div>{aluno.nacionalidade || "—"}</div>
               <div><div className="text-muted-foreground text-xs">Naturalidade</div>{[aluno.naturalidade_cidade, aluno.naturalidade_uf].filter(Boolean).join("/") || "—"}</div>
+              <div className="col-span-2"><div className="text-muted-foreground text-xs">Filiação</div>{[aluno.nome_mae, aluno.nome_pai].filter(Boolean).join(" e ") || "—"}</div>
             </CardContent>
           </Card>
 
@@ -352,7 +412,9 @@ export default function HistoricoEscolar() {
                       <TableHead>Série/Ano</TableHead>
                       <TableHead>Estabelecimento</TableHead>
                       <TableHead>Município/UF</TableHead>
-                      <TableHead>Carga Horária Total</TableHead>
+                      <TableHead>Carga Horária</TableHead>
+                      <TableHead>Frequência</TableHead>
+                      <TableHead>Resultado</TableHead>
                       <TableHead className="text-right">Ações</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -364,6 +426,8 @@ export default function HistoricoEscolar() {
                         <TableCell>{a.estabelecimento}</TableCell>
                         <TableCell>{[a.municipio, a.uf].filter(Boolean).join("/") || "—"}</TableCell>
                         <TableCell>{a.carga_horaria_total || "—"}</TableCell>
+                        <TableCell>{a.frequencia_percentual || "—"}</TableCell>
+                        <TableCell>{a.resultado_final || "—"}</TableCell>
                         <TableCell className="text-right">
                           <Button variant="ghost" size="icon" onClick={() => abrirEditarAno(a)} title="Editar">
                             <Pencil className="h-4 w-4" />
@@ -420,6 +484,10 @@ export default function HistoricoEscolar() {
                   <Label htmlFor="data-emissao">Data de emissão</Label>
                   <Input id="data-emissao" type="date" className="mt-1" value={dataEmissao} onChange={(e) => setDataEmissao(e.target.value)} />
                 </div>
+                <div className="col-span-2">
+                  <Label htmlFor="codigo-autenticacao">Código de Autenticação Eletrônica (opcional)</Label>
+                  <Input id="codigo-autenticacao" className="mt-1" placeholder="Deixe em branco se a escola não usa" value={codigoAutenticacao} onChange={(e) => setCodigoAutenticacao(e.target.value)} />
+                </div>
               </div>
               <Button onClick={gerarPdf}><FileDown className="h-4 w-4 mr-2" />Gerar PDF</Button>
             </CardContent>
@@ -455,39 +523,57 @@ export default function HistoricoEscolar() {
                   <Label htmlFor="uf">Estado</Label>
                   <Input id="uf" className="mt-1" maxLength={2} value={anoForm.uf} onChange={(e) => setAnoForm({ ...anoForm, uf: e.target.value.toUpperCase() })} />
                 </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <Label htmlFor="carga-bnc">Carga Horária BNC</Label>
-                  <Input id="carga-bnc" className="mt-1" placeholder="Ex: 923,6" value={anoForm.carga_horaria_bnc} onChange={(e) => setAnoForm({ ...anoForm, carga_horaria_bnc: e.target.value })} />
-                </div>
-                <div>
-                  <Label htmlFor="carga-diversificada">Carga Horária Diversificada</Label>
-                  <Input id="carga-diversificada" className="mt-1" placeholder={`Ex: 26'40`} value={anoForm.carga_horaria_diversificada} onChange={(e) => setAnoForm({ ...anoForm, carga_horaria_diversificada: e.target.value })} />
-                </div>
-                <div>
-                  <Label htmlFor="carga-total">Total</Label>
+                  <Label htmlFor="carga-total">Carga Horária Total</Label>
                   <Input id="carga-total" className="mt-1" placeholder="Ex: 1000" value={anoForm.carga_horaria_total} onChange={(e) => setAnoForm({ ...anoForm, carga_horaria_total: e.target.value })} />
+                </div>
+                <div>
+                  <Label htmlFor="frequencia">Frequência Global (%)</Label>
+                  <Input id="frequencia" className="mt-1" placeholder="Ex: 97%" value={anoForm.frequencia_percentual} onChange={(e) => setAnoForm({ ...anoForm, frequencia_percentual: e.target.value })} />
+                </div>
+                <div>
+                  <Label htmlFor="resultado">Resultado Final</Label>
+                  <Input id="resultado" className="mt-1" placeholder="Ex: APROV" value={anoForm.resultado_final} onChange={(e) => setAnoForm({ ...anoForm, resultado_final: e.target.value })} />
                 </div>
               </div>
 
               <div>
-                <Label>Notas finais por disciplina</Label>
-                <div className="mt-1 space-y-2">
-                  {anoForm.notas.map((n, i) => (
-                    <div key={i} className="flex gap-2">
+                <Label>Notas finais - Base Nacional Comum</Label>
+                <p className="text-xs text-muted-foreground mt-1">Use "-" para disciplina não oferecida nesta série e "F" para avaliação só por frequência.</p>
+                <div className="mt-2 space-y-2">
+                  {notasComIndice.filter((n) => n.area_conhecimento !== AREA_DIVERSIFICADA).map((n) => (
+                    <div key={n.i} className="flex gap-2 items-center">
+                      <div className="flex-1 text-sm">
+                        <span className="text-muted-foreground">{n.area_conhecimento}</span> — {n.disciplina}
+                      </div>
                       <Input
-                        className="flex-1" placeholder="Disciplina"
-                        value={n.disciplina} onChange={(e) => atualizarNota(i, "disciplina", e.target.value)}
+                        className="w-28" placeholder="Nota"
+                        value={n.nota} onChange={(e) => atualizarNota(n.i, "nota", e.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <Label>Parte Diversificada / Inova Educação</Label>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Só pra este ano. Pra mudar a lista padrão usada em todo ano novo, acesse Configurações.
+                </p>
+                <div className="mt-2 space-y-2">
+                  {notasComIndice.filter((n) => n.area_conhecimento === AREA_DIVERSIFICADA).map((n) => (
+                    <div key={n.i} className="flex gap-2">
+                      <Input
+                        className="flex-1" placeholder="Componente"
+                        value={n.disciplina} onChange={(e) => atualizarNota(n.i, "disciplina", e.target.value)}
                       />
                       <Input
                         className="w-28" placeholder="Nota"
-                        value={n.nota} onChange={(e) => atualizarNota(i, "nota", e.target.value)}
+                        value={n.nota} onChange={(e) => atualizarNota(n.i, "nota", e.target.value)}
                       />
                       <Button
                         variant="ghost" size="icon" className="text-destructive shrink-0"
-                        onClick={() => setAnoForm({ ...anoForm, notas: anoForm.notas.filter((_, idx) => idx !== i) })}
+                        onClick={() => setAnoForm({ ...anoForm, notas: anoForm.notas.filter((_, idx) => idx !== n.i) })}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -495,9 +581,9 @@ export default function HistoricoEscolar() {
                   ))}
                   <Button
                     type="button" variant="outline" size="sm"
-                    onClick={() => setAnoForm({ ...anoForm, notas: [...anoForm.notas, { disciplina: "", nota: "" }] })}
+                    onClick={() => setAnoForm({ ...anoForm, notas: [...anoForm.notas, { disciplina: "", area_conhecimento: AREA_DIVERSIFICADA, nota: "" }] })}
                   >
-                    <Plus className="h-4 w-4 mr-2" />Adicionar disciplina
+                    <Plus className="h-4 w-4 mr-2" />Adicionar componente
                   </Button>
                 </div>
               </div>

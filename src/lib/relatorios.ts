@@ -569,48 +569,84 @@ export function exportarListaAssinaturaPorTurmaPDF(turmas: TurmaAssinatura[]) {
   doc.save(`lista_assinatura_reuniao_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 
+interface HistoricoEscolarNota {
+  disciplina: string;
+  nota: string;
+}
+
 interface HistoricoEscolarAno {
   ano_letivo: number;
   serie: string;
   estabelecimento: string;
   municipio: string;
   uf: string;
-  carga_horaria_bnc: string;
-  carga_horaria_diversificada: string;
   carga_horaria_total: string;
-  notas: { disciplina: string; nota: string }[];
+  frequencia_percentual: string;
+  resultado_final: string;
+  notas: HistoricoEscolarNota[];
 }
 
 interface HistoricoEscolarDados {
   escola: {
     nome: string;
+    cie: string;
+    inep: string;
+    linha1: string;
+    linha2: string;
     orgao_regional: string;
     ato_legal: string;
     endereco: string;
+    observacoes: string;
     diretor_nome: string;
+    diretor_rg: string;
     secretario_nome: string;
-    media_promocao: number;
+    secretario_rg: string;
   };
   aluno: {
     nome: string;
     data_nascimento: string;
     ra: string;
+    rg: string;
     nacionalidade: string;
     naturalidade_cidade: string;
     naturalidade_uf: string;
+    nome_mae: string;
+    nome_pai: string;
   };
   anos: HistoricoEscolarAno[];
+  componentesDiversificados: string[];
   tipo: "conclusao" | "prosseguimento";
   serie_concluida_ou_atual: string;
   serie_seguinte: string;
   ano_referencia: number;
   cidade_emissao: string;
   data_emissao: string;
+  codigo_autenticacao: string;
 }
 
-/** Cabeçalho institucional do Histórico Escolar (modelo oficial da Secretaria de Educação), distinto
- * do cabeçalho navy dos relatórios do sistema - este precisa parecer um documento oficial do governo. */
-function addCabecalhoHistoricoEscolar(doc: jsPDF, escola: HistoricoEscolarDados["escola"]): number {
+const HISTORICO_SERIES = ["1º Ano", "2º Ano", "3º Ano", "4º Ano", "5º Ano", "6º Ano", "7º Ano", "8º Ano", "9º Ano"];
+
+/** Extrai o número inicial de uma série/ano (ex: "6º Ano" -> índice 5) para posicionar a coluna certa
+ * na grade de 1º a 9º Ano, independente de como a escola escreveu a série daquele ano letivo. */
+function indiceSerieHistorico(serie: string): number {
+  const m = serie.match(/(\d+)/);
+  if (!m) return -1;
+  const n = Number(m[1]);
+  return n >= 1 && n <= 9 ? n - 1 : -1;
+}
+
+const AREAS_BNC_HISTORICO: { area: string; componentes: string[] }[] = [
+  { area: "Linguagens", componentes: ["Língua Portuguesa", "Arte", "Educação Física", "Língua Inglesa"] },
+  { area: "Matemática", componentes: ["Matemática"] },
+  { area: "Ciências da Natureza", componentes: ["Ciências"] },
+  { area: "Ciências Humanas", componentes: ["História", "Geografia"] },
+  { area: "Ensino Religioso", componentes: ["Ensino Religioso"] },
+];
+const AREA_DIVERSIFICADA_HISTORICO = "Parte Diversificada / Inova Educação";
+
+/** Cabeçalho institucional do Histórico Escolar - texto livre por escola (sem nada fixo de governo,
+ * já que as escolas atendidas são particulares, não estaduais). */
+function addCabecalhoHistoricoEscolar(doc: jsPDF, d: HistoricoEscolarDados): number {
   const pageWidth = doc.internal.pageSize.getWidth();
   let y = 14;
   const centro = (texto: string, tamanho: number, negrito: boolean) => {
@@ -619,10 +655,12 @@ function addCabecalhoHistoricoEscolar(doc: jsPDF, escola: HistoricoEscolarDados[
     doc.text(texto, pageWidth / 2, y, { align: "center" });
     y += tamanho <= 8 ? 4 : 5;
   };
-  centro("GOVERNO DO ESTADO DE SÃO PAULO", 11, true);
-  centro("SECRETARIA DE ESTADO DA EDUCAÇÃO", 10, true);
+  const { escola } = d;
+  if (escola.linha1) centro(escola.linha1, 11, true);
+  if (escola.linha2) centro(escola.linha2, 10, true);
   if (escola.orgao_regional) centro(escola.orgao_regional.toUpperCase(), 9, false);
-  centro(escola.nome.toUpperCase(), 10, true);
+  const codigos = [escola.cie ? `CIE: ${escola.cie}` : null, escola.inep ? `INEP: ${escola.inep}` : null].filter(Boolean).join(" / ");
+  centro(codigos ? `${escola.nome.toUpperCase()} – ${codigos}` : escola.nome.toUpperCase(), 10, true);
   if (escola.ato_legal) centro(escola.ato_legal, 8, false);
   if (escola.endereco) centro(escola.endereco, 8, false);
   y += 2;
@@ -631,90 +669,132 @@ function addCabecalhoHistoricoEscolar(doc: jsPDF, escola: HistoricoEscolarDados[
   y += 7;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12);
-  doc.text("HISTÓRICO ESCOLAR — ENSINO FUNDAMENTAL", pageWidth / 2, y, { align: "center" });
+  const tipoTexto = d.tipo === "conclusao" ? "CONCLUSÃO" : "PROSSEGUIMENTO";
+  doc.text(`HISTÓRICO ESCOLAR – ENSINO FUNDAMENTAL (${tipoTexto})`, pageWidth / 2, y, { align: "center" });
   return y + 8;
 }
 
-/** Gera o Histórico Escolar oficial (Ensino Fundamental), nas variantes Conclusão ou Prosseguimento. */
+/** Gera o Histórico Escolar (Ensino Fundamental), modelo genérico usado por qualquer escola, nas
+ * variantes Conclusão ou Prosseguimento. */
 export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
   const doc = new jsPDF();
-  let y = addCabecalhoHistoricoEscolar(doc, d.escola);
+  let y = addCabecalhoHistoricoEscolar(doc, d);
 
+  y = addSectionTitle(doc, "1. Identificação do(a) Aluno(a)", y);
   y = addFieldRow(doc, [
-    { label: "Nome do(a) aluno(a)", value: d.aluno.nome },
-    { label: "Nascimento", value: formatarDataBR(d.aluno.data_nascimento) },
+    { label: "Nome Completo", value: d.aluno.nome },
+    { label: "RA", value: d.aluno.ra || "—" },
   ], y);
   y = addFieldRow(doc, [
-    { label: "RG/RA", value: d.aluno.ra || "—" },
+    { label: "Data de Nascimento", value: formatarDataBR(d.aluno.data_nascimento) },
+    { label: "Município/UF", value: [d.aluno.naturalidade_cidade, d.aluno.naturalidade_uf].filter(Boolean).join("/") || "—" },
     { label: "Nacionalidade", value: d.aluno.nacionalidade || "—" },
-    { label: "Naturalidade", value: [d.aluno.naturalidade_cidade, d.aluno.naturalidade_uf].filter(Boolean).join(" / ") || "—" },
+    { label: "RG", value: d.aluno.rg || "—" },
+  ], y);
+  y = addFieldRow(doc, [
+    { label: "Filiação", value: [d.aluno.nome_mae, d.aluno.nome_pai].filter(Boolean).join(" e ") || "—" },
   ], y);
   y += 4;
 
-  const anos = [...d.anos].sort((a, b) => a.ano_letivo - b.ano_letivo);
-
-  // Ordem das disciplinas: a do ano mais recente primeiro, depois quem sobrar dos anos anteriores.
-  const disciplinasOrdem: string[] = [];
-  for (const ano of [...anos].reverse()) {
-    for (const n of ano.notas) {
-      if (!disciplinasOrdem.includes(n.disciplina)) disciplinasOrdem.push(n.disciplina);
-    }
+  const colunaPorIndice: (HistoricoEscolarAno | undefined)[] = new Array(9).fill(undefined);
+  for (const ano of d.anos) {
+    const idx = indiceSerieHistorico(ano.serie);
+    if (idx >= 0) colunaPorIndice[idx] = ano;
   }
 
-  y = addSectionTitle(doc, "Resultados dos Estudos Realizados no Ensino Fundamental", y);
+  const notaDe = (ano: HistoricoEscolarAno | undefined, componente: string) => {
+    if (!ano) return "-";
+    const alvo = componente.trim().toLowerCase();
+    const encontrada = ano.notas.find((n) => n.disciplina.trim().toLowerCase() === alvo);
+    return encontrada?.nota?.trim() || "-";
+  };
+
+  const grupos = [...AREAS_BNC_HISTORICO];
+  if (d.componentesDiversificados.length > 0) {
+    grupos.push({ area: AREA_DIVERSIFICADA_HISTORICO, componentes: d.componentesDiversificados });
+  }
+
+  const corpoComponentes = grupos.flatMap((g) =>
+    g.componentes.map((componente) => [
+      g.area, componente, ...colunaPorIndice.map((ano) => notaDe(ano, componente)),
+    ])
+  );
+
+  y = addSectionTitle(doc, "2. Componentes Curriculares e Rendimento Escolar", y);
   autoTable(doc, {
     startY: y,
     margin: { left: 14, right: 14 },
-    head: [["Disciplinas", ...anos.map((a) => a.serie)]],
+    head: [["Área de Conhecimento", "Componente Curricular", ...HISTORICO_SERIES]],
     body: [
-      ...disciplinasOrdem.map((disciplina) => [
-        disciplina,
-        ...anos.map((a) => a.notas.find((n) => n.disciplina === disciplina)?.nota || "—"),
-      ]),
-      ["Carga Horária Base Nacional Comum", ...anos.map((a) => a.carga_horaria_bnc || "—")],
-      ["Carga Horária Parte Diversificada", ...anos.map((a) => a.carga_horaria_diversificada || "—")],
-      ["Total Carga Horária", ...anos.map((a) => a.carga_horaria_total || "—")],
+      ...corpoComponentes,
+      [{ content: "Carga Horária Total (Horas)", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.carga_horaria_total?.trim() || "-")],
+      [{ content: "Frequência Global (%)", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.frequencia_percentual?.trim() || "-")],
+      [{ content: "Resultado Final", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.resultado_final?.trim() || "-")],
     ],
-    styles: { fontSize: 8, cellPadding: 2.5, font: "helvetica" },
-    headStyles: { fillColor: [26, 54, 93], textColor: 255, fontStyle: "bold" },
+    styles: { fontSize: 7, cellPadding: 2, font: "helvetica", halign: "center" },
+    columnStyles: { 0: { halign: "left" }, 1: { halign: "left" } },
+    headStyles: { fillColor: [26, 54, 93], textColor: 255, fontStyle: "bold", fontSize: 6.5 },
     alternateRowStyles: { fillColor: [245, 247, 250] },
     didParseCell: (data) => {
-      if (data.section === "body" && data.row.index >= disciplinasOrdem.length) data.cell.styles.fontStyle = "bold";
+      if (data.section === "body" && data.row.index >= corpoComponentes.length) data.cell.styles.fontStyle = "bold";
     },
   });
-  y = (doc as any).lastAutoTable.finalY + 4;
-  doc.setFont("helvetica", "italic");
-  doc.setFontSize(8);
-  doc.text(`Média para Promoção: ${d.escola.media_promocao.toFixed(1)}`, 14, y);
-  y += 8;
+  y = (doc as any).lastAutoTable.finalY + 8;
 
-  y = addSectionTitle(doc, "Estudos Realizados no Ensino Fundamental", y);
+  if (y > doc.internal.pageSize.getHeight() - 60) {
+    doc.addPage();
+    y = 20;
+  }
+
+  const anosOrdenados = [...d.anos].sort((a, b) => a.ano_letivo - b.ano_letivo);
+  y = addSectionTitle(doc, "3. Estudos Realizados", y);
   autoTable(doc, {
     startY: y,
     margin: { left: 14, right: 14 },
-    head: [["Ano", "Série/Ano", "Estabelecimento", "Município", "Estado"]],
-    body: anos.map((a) => [String(a.ano_letivo), a.serie, a.estabelecimento, a.municipio || "—", a.uf || "—"]),
+    head: [["Ano/Série", "Ano Letivo", "Estabelecimento de Ensino", "Município", "UF"]],
+    body: anosOrdenados.map((a) => [a.serie, String(a.ano_letivo), a.estabelecimento, a.municipio || "—", a.uf || "—"]),
     styles: { fontSize: 8, cellPadding: 3, font: "helvetica" },
     headStyles: { fillColor: [26, 54, 93], textColor: 255, fontStyle: "bold" },
     alternateRowStyles: { fillColor: [245, 247, 250] },
   });
-  y = (doc as any).lastAutoTable.finalY + 10;
+  y = (doc as any).lastAutoTable.finalY + 8;
+
+  if (d.escola.observacoes) {
+    if (y > doc.internal.pageSize.getHeight() - 70) {
+      doc.addPage();
+      y = 20;
+    }
+    y = addSectionTitle(doc, "4. Observações e Fundamentação Legal", y);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    const larguraObs = doc.internal.pageSize.getWidth() - 28;
+    const linhasObs = doc.splitTextToSize(d.escola.observacoes, larguraObs);
+    doc.text(linhasObs, 14, y);
+    y += linhasObs.length * 4 + 8;
+  }
 
   if (y > doc.internal.pageSize.getHeight() - 70) {
     doc.addPage();
     y = 20;
   }
+  y = addSectionTitle(doc, d.tipo === "conclusao" ? "5. Certificado de Conclusão" : "5. Certificado de Prosseguimento", y);
 
   const declaracao = d.tipo === "conclusao"
-    ? `O(a) diretor(a) do(a) ${d.escola.nome} declara, nos termos do inciso VII, Artigo 24 da Lei 9394/96, que o(a) aluno(a) ${d.aluno.nome} concluiu o ${d.serie_concluida_ou_atual} do Ensino Fundamental de 9 anos, no ano letivo de ${d.ano_referencia}, estando apto(a) a prosseguir os estudos no ${d.serie_seguinte} do Ensino Fundamental de 9 anos, no ano letivo de ${d.ano_referencia + 1}.`
-    : `O(a) diretor(a) do(a) ${d.escola.nome} declara que o(a) aluno(a) ${d.aluno.nome}, RA ${d.aluno.ra || "—"}, está apto(a) ao prosseguimento dos estudos no ${d.serie_seguinte} do Ensino Fundamental de 9 anos, no ano letivo de ${d.ano_referencia + 1}.`;
+    ? `Certificamos que ${d.aluno.nome}, RA ${d.aluno.ra || "—"}, concluiu o Ensino Fundamental no ano letivo de ${d.ano_referencia}, estando apto(a) ao prosseguimento de estudos no ${d.serie_seguinte}.`
+    : `Certificamos que ${d.aluno.nome}, RA ${d.aluno.ra || "—"}, está apto(a) ao prosseguimento dos estudos no ${d.serie_seguinte}, no ano letivo de ${d.ano_referencia + 1}.`;
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   const larguraTexto = doc.internal.pageSize.getWidth() - 28;
   const linhas = doc.splitTextToSize(declaracao, larguraTexto);
   doc.text(linhas, 14, y);
-  y += linhas.length * 5 + 10;
+  y += linhas.length * 5 + 6;
+
+  if (d.codigo_autenticacao) {
+    doc.setFontSize(8);
+    doc.text(`Código de Autenticação Eletrônica: ${d.codigo_autenticacao}`, 14, y);
+    y += 8;
+  }
 
   doc.setFontSize(9);
   doc.text(`${d.cidade_emissao}, ${formatarDataBR(d.data_emissao)}`, doc.internal.pageSize.getWidth() - 14, y, { align: "right" });
@@ -725,8 +805,14 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
   doc.line(115, y, 190, y);
   y += 5;
   doc.setFontSize(8);
-  doc.text(`Secretário(a) de Escola${d.escola.secretario_nome ? `: ${d.escola.secretario_nome}` : ""}`, 57.5, y, { align: "center" });
-  doc.text(`Diretor(a) de Escola${d.escola.diretor_nome ? `: ${d.escola.diretor_nome}` : ""}`, 152.5, y, { align: "center" });
+  doc.setFont("helvetica", "bold");
+  doc.text(d.escola.secretario_nome || "—", 57.5, y, { align: "center" });
+  doc.text(d.escola.diretor_nome || "—", 152.5, y, { align: "center" });
+  y += 4;
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7);
+  doc.text(`Secretário(a) de Escola${d.escola.secretario_rg ? ` – RG ${d.escola.secretario_rg}` : ""}`, 57.5, y, { align: "center" });
+  doc.text(`Diretor(a) de Escola${d.escola.diretor_rg ? ` – RG ${d.escola.diretor_rg}` : ""}`, 152.5, y, { align: "center" });
 
   doc.save(`historico_escolar_${d.aluno.nome.replace(/\s+/g, "_").toLowerCase()}.pdf`);
 }
