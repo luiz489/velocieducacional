@@ -28,7 +28,7 @@ import {
   type AtendimentoRespostaRapida,
 } from "@/lib/atendimento";
 import {
-  Archive, ArchiveRestore, Bot, EyeOff, Loader2, MessageCircle, MessageSquareText,
+  AlertTriangle, Archive, ArchiveRestore, Bot, EyeOff, Loader2, MessageCircle, MessageSquareText,
   Pencil, Plus, Search, Send, Trash2, User, UserCog,
 } from "lucide-react";
 
@@ -464,6 +464,11 @@ export default function Atendimento() {
                         {c.modo === "ia" ? <Bot className="h-3 w-3" /> : <User className="h-3 w-3" />}
                         {c.modo === "ia" ? "IA" : c.responsavel_nome ?? "Humano"}
                       </Badge>
+                      {!c.unidade_confirmada && (
+                        <Badge variant="outline" className="gap-1 border-amber-400 text-[10px] text-amber-700">
+                          <AlertTriangle className="h-3 w-3" /> Unidade?
+                        </Badge>
+                      )}
                       {c.nao_lidas > 0 && (
                         <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
                           {c.nao_lidas > 99 ? "99+" : c.nao_lidas}
@@ -520,6 +525,15 @@ export default function Atendimento() {
                       </Button>
                     </div>
                   </div>
+
+                  {!conversaAtual.unidade_confirmada && (
+                    <div className="flex items-center gap-2 border-b bg-amber-50 px-4 py-2 text-xs text-amber-700">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      Ainda não sabemos de qual unidade esse contato é — a IA perguntou e está esperando a
+                      resposta. Essa conversa aparece aqui só porque é a unidade padrão pra contatos não
+                      identificados dessa sessão.
+                    </div>
+                  )}
 
                   <div className="flex-1 space-y-2 overflow-y-auto p-4">
                     {(mensagens ?? []).map((m) => (
