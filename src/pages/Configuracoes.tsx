@@ -693,7 +693,7 @@ export default function Configuracoes() {
           </Dialog>
 
           <Dialog open={!!permissoesExtraUnidade} onOpenChange={(o) => !o && setPermissoesExtraUnidade(null)}>
-            <DialogContent className="max-w-3xl">
+            <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>
                   Permissões extras {permissoesExtraUnidade ? `— ${permissoesExtraUnidade.papel_nome}` : ""}
