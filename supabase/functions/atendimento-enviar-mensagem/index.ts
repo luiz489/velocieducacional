@@ -3,9 +3,12 @@ import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
 
 // Chamado pelo frontend quando um operador humano responde uma conversa do Atendimento. Grava a
 // mensagem (a permissão é validada pela identidade de quem chama, via RLS) e dispara o envio real
-// pelo WhatsApp por um workflow PRÓPRIO no n8n (dedicado, não mexe no workflow de Avisos).
+// pelo WhatsApp por um workflow PRÓPRIO no n8n (dedicado, não mexe no workflow de Avisos). O workflow
+// devolve o id da mensagem no WhatsApp (campo "id" da resposta do WAHA em /api/sendText) — guardado em
+// wa_message_id, é o que permite editar essa mensagem depois (ver atendimento-editar-mensagem).
 //
-// verify_jwt = true (default): só usuário logado chama.
+// verify_jwt = false (deploy manual): a verificação é feita aqui dentro, no header Authorization —
+// religar o verify_jwt na plataforma quebraria outras funções do Atendimento que o MCP redeploya.
 
 const N8N_URL = Deno.env.get("ATENDIMENTO_N8N_ENVIAR_URL") ?? "https://n8n.velociprime.com.br/webhook/whatsapp-atendimento-edu-enviar";
 
@@ -38,6 +41,9 @@ Deno.serve(async (req: Request) => {
   const caller = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
     global: { headers: { Authorization: authHeader } },
   });
+  const { data: usuario } = await caller.auth.getUser();
+  if (!usuario?.user) return json({ ok: false, erro: "Não autenticado." }, 401);
+
   const { data: conversa, error: errConversa } = await caller
     .from("atendimento_conversas").select("id, escola_id, telefone").eq("id", conversaId).maybeSingle();
   if (errConversa || !conversa) return json({ ok: false, erro: "Conversa não encontrada ou sem permissão." }, 404);
@@ -47,8 +53,11 @@ Deno.serve(async (req: Request) => {
   if (!cfg) return json({ ok: false, erro: "O WhatsApp não está mais conectado para esta escola." }, 400);
 
   // ultima_mensagem_em/ultima_mensagem_previa são mantidos pela trigger atendimento_tocar_conversa.
-  const { error: errMsg } = await db.from("atendimento_mensagens").insert({ conversa_id: conversa.id, remetente: "humano", conteudo: texto });
-  if (errMsg) return json({ ok: false, erro: "Falha ao gravar a mensagem." }, 500);
+  const { data: mensagem, error: errMsg } = await db
+    .from("atendimento_mensagens")
+    .insert({ conversa_id: conversa.id, remetente: "humano", autor_id: usuario.user.id, conteudo: texto })
+    .select("id").single();
+  if (errMsg || !mensagem) return json({ ok: false, erro: "Falha ao gravar a mensagem." }, 500);
 
   try {
     const segredo = await segredoN8n(db);
@@ -60,6 +69,13 @@ Deno.serve(async (req: Request) => {
       signal: AbortSignal.timeout(15_000),
     });
     if (!resp.ok) throw new Error(`n8n respondeu ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
+
+    // O campo wa_message_id é opcional na resposta: se o workflow do n8n ainda não devolve (ou falhar
+    // em obter), a mensagem já foi enviada normalmente — só fica sem poder ser editada depois.
+    const waMessageId = (await resp.json().catch(() => null))?.wa_message_id;
+    if (typeof waMessageId === "string" && waMessageId) {
+      await db.from("atendimento_mensagens").update({ wa_message_id: waMessageId }).eq("id", mensagem.id);
+    }
   } catch (e) {
     // A mensagem já ficou registrada (aparece na tela); o erro aqui é só do envio real pelo WhatsApp.
     return json({ ok: false, erro: "Mensagem registrada, mas não consegui enviar pelo WhatsApp: " + (e instanceof Error ? e.message : String(e)) }, 502);

@@ -20,16 +20,23 @@ import { Textarea } from "@/components/ui/textarea";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { EtiquetaChip, EtiquetasDaConversa, FiltroPorEtiqueta } from "@/components/atendimento/EtiquetasPopover";
 import {
+  alternarBloqueioAtendimento,
   chamarAtendimentoConfigurar,
+  editarMensagemAtendimento,
   enviarMensagemAtendimento,
+  listarEquipeAtendimento,
+  transferirAtendimento,
   type AtendimentoConversa,
+  type AtendimentoEtiqueta,
   type AtendimentoMensagem,
   type AtendimentoRespostaRapida,
+  type CorEtiqueta,
 } from "@/lib/atendimento";
 import {
-  AlertTriangle, Archive, ArchiveRestore, Bot, EyeOff, Loader2, MessageCircle, MessageSquareText,
-  Pencil, Plus, Search, Send, Trash2, User, UserCog,
+  AlertTriangle, ArrowRightLeft, Archive, ArchiveRestore, Ban, Bot, EyeOff, Loader2, MessageCircle,
+  MessageSquareText, MoreVertical, Pencil, Plus, Search, Send, Trash2, User, UserCog,
 } from "lucide-react";
 
 type EstadoAtendimento = {
@@ -94,6 +101,18 @@ function aplicarVariaveis(texto: string, conversa: AtendimentoConversa) {
   return texto.replaceAll("{saudacao}", saudacaoAtual()).replaceAll("{nome}", conversa.contato_nome?.trim() || "");
 }
 
+const JANELA_EDICAO_MS = 14 * 60 * 1000; // mesma margem da Edge Function atendimento-editar-mensagem.
+const COOLDOWN_EDICAO_MS = 60 * 1000;
+
+/** Só o próprio autor edita, só texto puro já enviado de verdade pro WhatsApp (tem wa_message_id), só
+ * dentro da janela de ~15min do WhatsApp e com um intervalo mínimo entre edições seguidas. */
+function podeEditar(m: AtendimentoMensagem, userId: string | undefined, agora: number) {
+  if (m.remetente !== "humano" || m.evento || !m.wa_message_id || m.autor_id !== userId) return false;
+  if (agora - new Date(m.created_at).getTime() >= JANELA_EDICAO_MS) return false;
+  if (m.editado_em && agora - new Date(m.editado_em).getTime() < COOLDOWN_EDICAO_MS) return false;
+  return true;
+}
+
 export default function Atendimento() {
   const { escolaAtivaId } = useEscolaAtiva();
   const { user } = useAuth();
@@ -141,15 +160,17 @@ export default function Atendimento() {
   const [busca, setBusca] = useState("");
   const [aba, setAba] = useState<Aba>("todos");
   const [verEncerradas, setVerEncerradas] = useState(false);
+  const [verBloqueados, setVerBloqueados] = useState(false);
+  const [filtroEtiqueta, setFiltroEtiqueta] = useState<string | null>(null);
 
   const { data: conversas } = useQuery({
-    queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas],
+    queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas, verBloqueados],
     enabled: !!escolaAtivaId,
     refetchInterval: 10_000,
     queryFn: async (): Promise<ConversaComExtra[]> => {
-      const { data, error } = await supabase.from("atendimento_conversas" as any)
-        .select("*").eq("escola_id", escolaAtivaId!).eq("status", verEncerradas ? "arquivada" : "aberta")
-        .order("ultima_mensagem_em", { ascending: false }).limit(100);
+      let query = supabase.from("atendimento_conversas" as any).select("*").eq("escola_id", escolaAtivaId!);
+      query = verBloqueados ? query.eq("bloqueado", true) : query.eq("bloqueado", false).eq("status", verEncerradas ? "arquivada" : "aberta");
+      const { data, error } = await query.order("ultima_mensagem_em", { ascending: false }).limit(100);
       if (error) throw error;
       const base = (data ?? []) as unknown as AtendimentoConversa[];
       if (base.length === 0) return [];
@@ -170,6 +191,84 @@ export default function Atendimento() {
     },
   });
 
+  // --- Etiquetas ---
+  const { data: etiquetas } = useQuery({
+    queryKey: ["atendimento-etiquetas", escolaAtivaId],
+    enabled: !!escolaAtivaId,
+    queryFn: async (): Promise<AtendimentoEtiqueta[]> => {
+      const { data, error } = await supabase.from("atendimento_etiquetas" as any)
+        .select("*").eq("escola_id", escolaAtivaId!).order("nome");
+      if (error) throw error;
+      return data as unknown as AtendimentoEtiqueta[];
+    },
+  });
+
+  const { data: vinculos } = useQuery({
+    queryKey: ["atendimento-etiqueta-vinculos", escolaAtivaId, (etiquetas ?? []).map((e) => e.id).join(",")],
+    enabled: !!escolaAtivaId && (etiquetas ?? []).length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("atendimento_etiqueta_conversas" as any)
+        .select("conversa_id, etiqueta_id").in("etiqueta_id", (etiquetas ?? []).map((e) => e.id));
+      if (error) throw error;
+      return data as unknown as { conversa_id: string; etiqueta_id: string }[];
+    },
+  });
+
+  const vinculosPorConversa = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const v of vinculos ?? []) m.set(v.conversa_id, [...(m.get(v.conversa_id) ?? []), v.etiqueta_id]);
+    return m;
+  }, [vinculos]);
+
+  const criarEtiquetaMut = useMutation({
+    mutationFn: async ({ nome, cor }: { nome: string; cor: CorEtiqueta }) => {
+      const { data, error } = await supabase.from("atendimento_etiquetas" as any)
+        .insert({ escola_id: escolaAtivaId, nome, cor }).select("id").single();
+      if (error) throw new Error(error.message);
+      if (conversaId) {
+        await supabase.from("atendimento_etiqueta_conversas" as any).insert({ conversa_id: conversaId, etiqueta_id: (data as { id: string }).id });
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["atendimento-etiquetas", escolaAtivaId] });
+      qc.invalidateQueries({ queryKey: ["atendimento-etiqueta-vinculos", escolaAtivaId] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const alternarEtiquetaMut = useMutation({
+    mutationFn: async ({ etiquetaId, marcar }: { etiquetaId: string; marcar: boolean }) => {
+      const { error } = marcar
+        ? await supabase.from("atendimento_etiqueta_conversas" as any)
+            .upsert({ conversa_id: conversaId, etiqueta_id: etiquetaId }, { onConflict: "conversa_id,etiqueta_id", ignoreDuplicates: true })
+        : await supabase.from("atendimento_etiqueta_conversas" as any).delete().eq("conversa_id", conversaId!).eq("etiqueta_id", etiquetaId);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["atendimento-etiqueta-vinculos", escolaAtivaId] }),
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const excluirEtiquetaMut = useMutation({
+    mutationFn: async (etiquetaId: string) => {
+      const { error } = await supabase.from("atendimento_etiquetas" as any).delete().eq("id", etiquetaId);
+      if (error) throw new Error(error.message);
+      return etiquetaId;
+    },
+    onSuccess: (etiquetaId) => {
+      setFiltroEtiqueta((f) => (f === etiquetaId ? null : f));
+      qc.invalidateQueries({ queryKey: ["atendimento-etiquetas", escolaAtivaId] });
+      qc.invalidateQueries({ queryKey: ["atendimento-etiqueta-vinculos", escolaAtivaId] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  // --- Equipe da escola (pra "transferir pra outra pessoa") ---
+  const { data: equipe } = useQuery({
+    queryKey: ["atendimento-equipe", escolaAtivaId],
+    enabled: !!escolaAtivaId,
+    queryFn: () => listarEquipeAtendimento(escolaAtivaId!),
+  });
+
   const contagemEspera = useMemo(() => (conversas ?? []).filter(estaEmEspera).length, [conversas]);
   const contagemAndamento = (conversas?.length ?? 0) - contagemEspera;
   const contagemMeus = useMemo(() => (conversas ?? []).filter((c) => c.responsavel_id === user?.id).length, [conversas, user?.id]);
@@ -178,7 +277,8 @@ export default function Atendimento() {
     const termoBusca = normalizarBusca(busca.trim());
     const termoDigitos = busca.replace(/\D/g, "");
     return (conversas ?? []).filter((c) => {
-      if (!verEncerradas) {
+      if (filtroEtiqueta && !(vinculosPorConversa.get(c.id) ?? []).includes(filtroEtiqueta)) return false;
+      if (!verEncerradas && !verBloqueados) {
         if (aba === "espera" && !estaEmEspera(c)) return false;
         if (aba === "andamento" && estaEmEspera(c)) return false;
         if (aba === "meus" && c.responsavel_id !== user?.id) return false;
@@ -191,7 +291,7 @@ export default function Atendimento() {
         (termoDigitos.length >= 3 && foneParaBusca.replace(/\D/g, "").includes(termoDigitos))
       );
     });
-  }, [conversas, busca, aba, verEncerradas, user?.id]);
+  }, [conversas, busca, aba, verEncerradas, verBloqueados, filtroEtiqueta, vinculosPorConversa, user?.id]);
 
   useEffect(() => {
     if (conversaId && !conversasFiltradas.some((c) => c.id === conversaId)) setConversaId(null);
@@ -230,6 +330,29 @@ export default function Atendimento() {
       toast.success(novoStatus === "arquivada" ? "Atendimento finalizado." : "Atendimento reaberto.");
       setConversaId(null);
       qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  // --- Bloquear / desbloquear contato ---
+  const [confirmandoBloqueio, setConfirmandoBloqueio] = useState(false);
+
+  const alternarBloqueioMut = useMutation({
+    mutationFn: (bloquear: boolean) => alternarBloqueioAtendimento(conversaId!, bloquear),
+    onSuccess: (_r, bloquear) => {
+      toast.success(bloquear ? "Contato bloqueado. A IA não responde mais automaticamente por aqui." : "Contato desbloqueado.");
+      setConversaId(null);
+      qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas, verBloqueados] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  // --- Transferir pra outra pessoa ---
+  const transferirMut = useMutation({
+    mutationFn: (novoId: string | null) => transferirAtendimento(conversaId!, novoId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas, verBloqueados] });
+      qc.invalidateQueries({ queryKey: ["atendimento-mensagens", conversaId] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -286,6 +409,27 @@ export default function Atendimento() {
     if (!texto.trim() || enviarMut.isPending) return;
     enviarMut.mutate();
   }
+
+  // --- Editar mensagem enviada ---
+  // Relógio local só pra forçar o lápis de edição a desaparecer sozinho quando a janela/cooldown vencem.
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setAgora(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
+  const [editandoMensagem, setEditandoMensagem] = useState<AtendimentoMensagem | null>(null);
+  const [textoEdicao, setTextoEdicao] = useState("");
+
+  const editarMut = useMutation({
+    mutationFn: () => editarMensagemAtendimento(editandoMensagem!.id, textoEdicao.trim()),
+    onSuccess: () => {
+      toast.success("Mensagem editada no WhatsApp. Confira no WhatsApp do contato antes de editar de novo.");
+      setEditandoMensagem(null);
+      qc.invalidateQueries({ queryKey: ["atendimento-mensagens", conversaId] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   // --- Respostas rápidas ---
   const { data: respostasRapidas } = useQuery({
@@ -412,16 +556,19 @@ export default function Atendimento() {
           <div className="grid grid-cols-1 sm:grid-cols-[300px_1fr] h-[640px] overflow-hidden">
             <div className="flex min-h-0 flex-col border-r">
               <div className="space-y-2 border-b p-2">
-                <div className="relative">
-                  <Search className="absolute left-2 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                  <Input
-                    className="h-9 pl-7 text-sm"
-                    placeholder="Buscar por nome ou telefone…"
-                    value={busca}
-                    onChange={(e) => setBusca(e.target.value)}
-                  />
+                <div className="flex gap-1.5">
+                  <div className="relative flex-1">
+                    <Search className="absolute left-2 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <Input
+                      className="h-9 pl-7 text-sm"
+                      placeholder="Buscar por nome ou telefone…"
+                      value={busca}
+                      onChange={(e) => setBusca(e.target.value)}
+                    />
+                  </div>
+                  <FiltroPorEtiqueta etiquetas={etiquetas ?? []} filtro={filtroEtiqueta} onFiltrar={setFiltroEtiqueta} />
                 </div>
-                {!verEncerradas && (
+                {!verEncerradas && !verBloqueados && (
                   <Tabs value={aba} onValueChange={(v) => setAba(v as Aba)}>
                     <TabsList className="grid h-8 w-full grid-cols-4">
                       <TabsTrigger className="px-1 text-[11px]" value="todos">Todos</TabsTrigger>
@@ -431,19 +578,33 @@ export default function Atendimento() {
                     </TabsList>
                   </Tabs>
                 )}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 w-full justify-start gap-1.5 px-2 text-xs text-muted-foreground"
-                  onClick={() => { setVerEncerradas((v) => !v); setConversaId(null); }}
-                >
-                  {verEncerradas ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
-                  {verEncerradas ? "Ver em aberto" : "Ver encerradas"}
-                </Button>
+                <div className="flex gap-1">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 flex-1 justify-start gap-1.5 px-2 text-xs text-muted-foreground"
+                    onClick={() => { setVerEncerradas((v) => !v); setVerBloqueados(false); setConversaId(null); }}
+                  >
+                    {verEncerradas ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+                    {verEncerradas ? "Ver em aberto" : "Ver encerradas"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 flex-1 justify-start gap-1.5 px-2 text-xs text-muted-foreground"
+                    onClick={() => { setVerBloqueados((v) => !v); setVerEncerradas(false); setConversaId(null); }}
+                  >
+                    <Ban className="h-3.5 w-3.5" />
+                    {verBloqueados ? "Ver em aberto" : "Bloqueados"}
+                  </Button>
+                </div>
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto">
-                {conversasFiltradas.map((c) => (
+                {conversasFiltradas.map((c) => {
+                  const etiquetasDaConversa = (vinculosPorConversa.get(c.id) ?? [])
+                    .map((id) => (etiquetas ?? []).find((e) => e.id === id)).filter((e): e is AtendimentoEtiqueta => !!e);
+                  return (
                   <button
                     key={c.id}
                     type="button"
@@ -459,11 +620,15 @@ export default function Atendimento() {
                         {c.ultima_mensagem_previa}
                       </p>
                     )}
-                    <div className="mt-1 flex items-center gap-1.5">
-                      <Badge variant={c.modo === "ia" ? "secondary" : "default"} className="gap-1 text-[10px]">
-                        {c.modo === "ia" ? <Bot className="h-3 w-3" /> : <User className="h-3 w-3" />}
-                        {c.modo === "ia" ? "IA" : c.responsavel_nome ?? "Humano"}
-                      </Badge>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {c.bloqueado ? (
+                        <Badge variant="destructive" className="gap-1 text-[10px]"><Ban className="h-3 w-3" /> Bloqueado</Badge>
+                      ) : (
+                        <Badge variant={c.modo === "ia" ? "secondary" : "default"} className="gap-1 text-[10px]">
+                          {c.modo === "ia" ? <Bot className="h-3 w-3" /> : <User className="h-3 w-3" />}
+                          {c.modo === "ia" ? "IA" : c.responsavel_nome ?? "Humano"}
+                        </Badge>
+                      )}
                       {!c.unidade_confirmada && (
                         <Badge variant="outline" className="gap-1 border-amber-400 text-[10px] text-amber-700">
                           <AlertTriangle className="h-3 w-3" /> Unidade?
@@ -474,11 +639,18 @@ export default function Atendimento() {
                           {c.nao_lidas > 99 ? "99+" : c.nao_lidas}
                         </span>
                       )}
+                      {etiquetasDaConversa.slice(0, 3).map((e) => <EtiquetaChip key={e.id} etiqueta={e} />)}
+                      {etiquetasDaConversa.length > 3 && (
+                        <span className="text-[10px] text-muted-foreground">+{etiquetasDaConversa.length - 3}</span>
+                      )}
                     </div>
                   </button>
-                ))}
+                  );
+                })}
                 {conversasFiltradas.length === 0 && (
-                  <p className="p-4 text-sm text-muted-foreground">Nenhuma conversa {verEncerradas ? "encerrada" : "por aqui"}.</p>
+                  <p className="p-4 text-sm text-muted-foreground">
+                    Nenhuma conversa {verBloqueados ? "bloqueada" : verEncerradas ? "encerrada" : "por aqui"}.
+                  </p>
                 )}
               </div>
             </div>
@@ -496,33 +668,76 @@ export default function Atendimento() {
                       <p className="truncate text-xs text-muted-foreground">{telefoneExibivel(conversaAtual)}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <Button
-                        size="icon" variant="ghost" className="h-8 w-8" title="Marcar como não lida"
-                        disabled={marcarNaoVistaMut.isPending}
-                        onClick={() => marcarNaoVistaMut.mutate(conversaAtual.id)}
-                      >
-                        <EyeOff className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="gap-1.5"
-                        disabled={handoffMut.isPending}
-                        onClick={() => handoffMut.mutate(conversaAtual.modo === "ia" ? "humano" : "ia")}
-                      >
-                        <UserCog className="h-3.5 w-3.5" />
-                        {conversaAtual.modo === "ia" ? "Assumir" : "Devolver pra IA"}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="gap-1.5"
-                        disabled={statusMut.isPending}
-                        onClick={() => statusMut.mutate(conversaAtual.status === "aberta" ? "arquivada" : "aberta")}
-                      >
-                        {conversaAtual.status === "aberta" ? <Archive className="h-3.5 w-3.5" /> : <ArchiveRestore className="h-3.5 w-3.5" />}
-                        {conversaAtual.status === "aberta" ? "Finalizar" : "Reabrir"}
-                      </Button>
+                      <EtiquetasDaConversa
+                        etiquetas={etiquetas ?? []}
+                        marcadas={vinculosPorConversa.get(conversaAtual.id) ?? []}
+                        onAlternar={(etiquetaId, marcar) => alternarEtiquetaMut.mutate({ etiquetaId, marcar })}
+                        onCriar={(nome, cor) => criarEtiquetaMut.mutate({ nome, cor })}
+                        onExcluir={(etiquetaId) => excluirEtiquetaMut.mutate(etiquetaId)}
+                      />
+                      {!conversaAtual.bloqueado && (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="gap-1.5"
+                            disabled={handoffMut.isPending}
+                            onClick={() => handoffMut.mutate(conversaAtual.modo === "ia" ? "humano" : "ia")}
+                          >
+                            <UserCog className="h-3.5 w-3.5" />
+                            {conversaAtual.modo === "ia" ? "Assumir" : "Devolver pra IA"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="gap-1.5"
+                            disabled={statusMut.isPending}
+                            onClick={() => statusMut.mutate(conversaAtual.status === "aberta" ? "arquivada" : "aberta")}
+                          >
+                            {conversaAtual.status === "aberta" ? <Archive className="h-3.5 w-3.5" /> : <ArchiveRestore className="h-3.5 w-3.5" />}
+                            {conversaAtual.status === "aberta" ? "Finalizar" : "Reabrir"}
+                          </Button>
+                        </>
+                      )}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button size="icon" variant="ghost" className="h-8 w-8" title="Mais ações">
+                            <MoreVertical className="h-3.5 w-3.5" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-56">
+                          <DropdownMenuItem disabled={marcarNaoVistaMut.isPending} onClick={() => marcarNaoVistaMut.mutate(conversaAtual.id)}>
+                            <EyeOff className="mr-2 h-3.5 w-3.5" /> Marcar como não lida
+                          </DropdownMenuItem>
+                          <DropdownMenuSub>
+                            <DropdownMenuSubTrigger><ArrowRightLeft className="mr-2 h-3.5 w-3.5" /> Transferir</DropdownMenuSubTrigger>
+                            <DropdownMenuSubContent>
+                              {(equipe ?? []).filter((p) => p.user_id !== conversaAtual.responsavel_id).map((p) => (
+                                <DropdownMenuItem key={p.user_id} disabled={transferirMut.isPending} onClick={() => transferirMut.mutate(p.user_id)}>
+                                  {p.nome}
+                                </DropdownMenuItem>
+                              ))}
+                              {(equipe ?? []).length === 0 && <DropdownMenuItem disabled>Nenhuma outra pessoa com acesso</DropdownMenuItem>}
+                              {conversaAtual.responsavel_id && (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <DropdownMenuItem disabled={transferirMut.isPending} onClick={() => transferirMut.mutate(null)}>
+                                    Devolver pra fila
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                            </DropdownMenuSubContent>
+                          </DropdownMenuSub>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            className={conversaAtual.bloqueado ? "" : "text-destructive"}
+                            disabled={alternarBloqueioMut.isPending}
+                            onClick={() => conversaAtual.bloqueado ? alternarBloqueioMut.mutate(false) : setConfirmandoBloqueio(true)}
+                          >
+                            <Ban className="mr-2 h-3.5 w-3.5" /> {conversaAtual.bloqueado ? "Desbloquear contato" : "Bloquear contato"}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </div>
 
@@ -536,7 +751,10 @@ export default function Atendimento() {
                   )}
 
                   <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
-                    {(mensagens ?? []).map((m) => (
+                    {(mensagens ?? []).map((m) =>
+                      m.evento ? (
+                        <p key={m.id} className="py-1 text-center text-[11px] text-muted-foreground">{m.conteudo}</p>
+                      ) : (
                       <div key={m.id} className={`flex ${m.remetente === "contato" ? "justify-start" : "justify-end"}`}>
                         <div
                           className={`max-w-[75%] rounded-lg px-3 py-2 text-sm ${
@@ -548,16 +766,33 @@ export default function Atendimento() {
                           }`}
                         >
                           <p className="whitespace-pre-wrap">{m.conteudo}</p>
-                          <p className="mt-1 text-[10px] opacity-70">
+                          <p className="mt-1 flex items-center gap-1 text-[10px] opacity-70">
                             {m.remetente === "ia" ? "IA · " : m.remetente === "humano" ? "Você · " : ""}
                             {horaCurta(m.created_at)}
+                            {m.editado_em && " · editada"}
+                            {podeEditar(m, user?.id, agora) && (
+                              <button
+                                type="button"
+                                title="Editar mensagem"
+                                className="ml-0.5 opacity-80 hover:opacity-100"
+                                onClick={() => { setEditandoMensagem(m); setTextoEdicao(m.conteudo); }}
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                            )}
                           </p>
                         </div>
                       </div>
-                    ))}
+                      ),
+                    )}
                     <div ref={fimDaLista} />
                   </div>
 
+                  {conversaAtual.bloqueado ? (
+                    <div className="flex items-center justify-center gap-2 border-t bg-muted/50 p-4 text-sm text-muted-foreground">
+                      <Ban className="h-4 w-4" /> Contato bloqueado — a IA não responde e não é possível mandar mensagem por aqui.
+                    </div>
+                  ) : (
                   <div className="flex gap-2 border-t p-3">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
@@ -603,6 +838,7 @@ export default function Atendimento() {
                       {enviarMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                     </Button>
                   </div>
+                  )}
                 </>
               )}
             </div>
@@ -683,6 +919,43 @@ export default function Atendimento() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <AlertDialog open={confirmandoBloqueio} onOpenChange={setConfirmandoBloqueio}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Bloquear esse contato?</AlertDialogTitle>
+            <AlertDialogDescription>
+              A IA para de responder automaticamente e a caixa de mensagem fica desabilitada pra esse
+              contato. Você pode desbloquear quando quiser.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { alternarBloqueioMut.mutate(true); setConfirmandoBloqueio(false); }}>
+              Bloquear
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <Dialog open={!!editandoMensagem} onOpenChange={(open) => !open && setEditandoMensagem(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Editar mensagem</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">
+            Isso edita a mensagem de verdade no WhatsApp do contato — ele vê "mensagem editada". Só funciona
+            dentro de ~15 minutos do envio. Confira no WhatsApp antes de editar de novo.
+          </p>
+          <Textarea rows={4} value={textoEdicao} onChange={(e) => setTextoEdicao(e.target.value)} />
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setEditandoMensagem(null)}>Cancelar</Button>
+            <Button disabled={!textoEdicao.trim() || editarMut.isPending} onClick={() => editarMut.mutate()}>
+              {editarMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Salvar"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
