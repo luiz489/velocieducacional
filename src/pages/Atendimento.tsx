@@ -865,7 +865,7 @@ export default function Atendimento() {
                                   {p.nome}
                                 </DropdownMenuItem>
                               ))}
-                              {(equipe ?? []).length === 0 && <DropdownMenuItem disabled>Nenhuma outra pessoa com acesso</DropdownMenuItem>}
+                              {(equipe ?? []).length === 0 && <DropdownMenuItem disabled>Nenhum atendente cadastrado (marque em Configurações &gt; Usuários)</DropdownMenuItem>}
                               {conversaAtual.responsavel_id && (
                                 <>
                                   <DropdownMenuSeparator />

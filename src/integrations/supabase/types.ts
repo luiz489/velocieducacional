@@ -7964,6 +7964,7 @@ export type Database = {
       }
       usuarios_escolas: {
         Row: {
+          atendente_atendimento: boolean
           ativo: boolean
           criado_em: string
           escola_id: string
@@ -7973,6 +7974,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          atendente_atendimento?: boolean
           ativo?: boolean
           criado_em?: string
           escola_id: string
@@ -7981,6 +7983,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          atendente_atendimento?: boolean
           ativo?: boolean
           criado_em?: string
           escola_id?: string

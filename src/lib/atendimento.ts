@@ -71,7 +71,7 @@ export async function editarMensagemAtendimento(mensagemId: string, texto: strin
   if (data && data.ok === false) throw new Error(data.erro ?? "Falha ao editar a mensagem.");
 }
 
-/** Lista quem pode ser candidato a "transferir atendimento para" na escola (RPC atendimento_listar_equipe). */
+/** Lista quem está marcado como atendente (usuarios_escolas.atendente_atendimento) na escola, pra "transferir atendimento para" (RPC atendimento_listar_equipe). */
 export async function listarEquipeAtendimento(escolaId: string): Promise<{ user_id: string; nome: string }[]> {
   const { data, error } = await supabase.rpc("atendimento_listar_equipe" as any, { p_escola_id: escolaId });
   if (error) throw new Error(error.message);

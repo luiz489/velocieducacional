@@ -27,6 +27,7 @@ type Permissao = { id: string; modulo_id: string; acao: string };
 type PapelPermissao = { papel_id: string; permissao_id: string };
 type UsuarioEscolaRow = {
   id: string; user_id: string; papel_id: string; ativo: boolean; criado_em: string; escola_id: string;
+  atendente_atendimento: boolean;
   profiles: { full_name: string | null; email: string | null } | null;
   papeis: { nome: string } | null;
   escolas: { nome: string } | null;
@@ -35,6 +36,7 @@ type EscolaGrupo = { escola_id: string; nome: string; eh_matriz: boolean; posso_
 type UnidadeDoUsuario = {
   usuario_escola_id: string; escola_id: string; escola_nome: string;
   eh_matriz: boolean; papel_id: string; papel_nome: string; ativo: boolean; posso_gerenciar: boolean;
+  atendente_atendimento: boolean;
 };
 type UsuarioAgrupado = {
   user_id: string; nome: string; email: string | null; unidades: UnidadeDoUsuario[];
@@ -129,7 +131,7 @@ export default function Configuracoes() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("usuarios_escolas")
-        .select("id, user_id, papel_id, ativo, criado_em, escola_id, profiles(full_name, email), papeis(nome), escolas(nome)")
+        .select("id, user_id, papel_id, ativo, atendente_atendimento, criado_em, escola_id, profiles(full_name, email), papeis(nome), escolas(nome)")
         .in("escola_id", idsDoGrupo)
         .order("criado_em");
       if (error) throw error;
@@ -220,6 +222,7 @@ export default function Configuracoes() {
         papel_nome: r.papeis?.nome ?? "—",
         ativo: r.ativo,
         posso_gerenciar: info?.posso_gerenciar ?? false,
+        atendente_atendimento: r.atendente_atendimento,
       });
     }
     for (const ag of porUsuario.values()) {
@@ -377,6 +380,18 @@ export default function Configuracoes() {
   const toggleAtivo = useMutation({
     mutationFn: async ({ id, ativo }: { id: string; ativo: boolean }) => {
       const { error } = await supabase.from("usuarios_escolas").update({ ativo }).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Atualizado");
+      qc.invalidateQueries({ queryKey: ["usuarios-grupo"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  const toggleAtendente = useMutation({
+    mutationFn: async ({ id, atendente_atendimento }: { id: string; atendente_atendimento: boolean }) => {
+      const { error } = await supabase.from("usuarios_escolas").update({ atendente_atendimento }).eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
@@ -594,6 +609,14 @@ export default function Configuracoes() {
                                     onClick={() => setPermissoesExtraUnidade(un)}
                                   >
                                     Permissões extras
+                                  </Button>
+                                  <Button
+                                    size="sm" variant="ghost"
+                                    className={`h-5 px-1.5 text-[10px] ${un.atendente_atendimento ? "text-emerald-600" : ""}`}
+                                    title="Aparece como opção ao transferir uma conversa no Atendimento (WhatsApp), independente de outras permissões"
+                                    onClick={() => toggleAtendente.mutate({ id: un.usuario_escola_id, atendente_atendimento: !un.atendente_atendimento })}
+                                  >
+                                    {un.atendente_atendimento ? "✓ Atendente" : "Atendente"}
                                   </Button>
                                   <Button
                                     size="sm" variant="ghost" className="h-5 px-1.5 text-[10px]"
