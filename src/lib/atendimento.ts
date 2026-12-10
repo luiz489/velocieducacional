@@ -67,6 +67,7 @@ export type AtendimentoConversa = {
   responsavel_nome: string | null;
   bloqueado: boolean;
   bloqueado_em: string | null;
+  numero: number;
   ultima_mensagem_em: string;
   ultima_mensagem_previa: string | null;
   lido_em: string | null;

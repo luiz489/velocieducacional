@@ -218,9 +218,13 @@ Deno.serve(async (req: Request) => {
     || telefone === cfg.atendimento_numero_teste
     || normalizarTelefone(telefone) === cfg.atendimento_numero_teste;
 
+  // Grupo de WhatsApp (chat id "...@g.us") nunca recebe resposta automática — a trigger
+  // atendimento_grupo_sempre_humano já força modo='humano' no banco, isso aqui é só a 2ª camada.
+  const ehGrupo = telefone.endsWith("@g.us");
+
   return json({
     ok: true,
-    responder: conversa.modo === "ia" && telefoneAutorizado,
+    responder: !ehGrupo && conversa.modo === "ia" && telefoneAutorizado,
     conversa_id: conversa.id,
     escola_id: cfg.escola_id,
     instrucoes_extras: cfg.instrucoes_extras ?? null,

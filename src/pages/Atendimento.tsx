@@ -166,7 +166,7 @@ export default function Atendimento() {
   const { data: conversas } = useQuery({
     queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas, verBloqueados],
     enabled: !!escolaAtivaId,
-    refetchInterval: 10_000,
+    refetchInterval: 60_000, // Realtime (abaixo) é a fonte principal; isso é só rede de segurança.
     queryFn: async (): Promise<ConversaComExtra[]> => {
       let query = supabase.from("atendimento_conversas" as any).select("*").eq("escola_id", escolaAtivaId!);
       query = verBloqueados ? query.eq("bloqueado", true) : query.eq("bloqueado", false).eq("status", verEncerradas ? "arquivada" : "aberta");
@@ -190,6 +190,22 @@ export default function Atendimento() {
       return base.map((c) => ({ ...c, nao_lidas: contagem.get(c.id) ?? 0 }));
     },
   });
+
+  // Realtime: qualquer mudança em atendimento_conversas da escola (mensagem nova tocando
+  // ultima_mensagem_em, handoff, bloqueio, transferência...) invalida a lista sozinha, sem esperar o
+  // polling de 60s. Filtra por escola_id no Postgres pra não escutar as outras escolas do sistema.
+  useEffect(() => {
+    if (!escolaAtivaId) return;
+    const canal = supabase
+      .channel(`atendimento-conversas-${escolaAtivaId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "atendimento_conversas", filter: `escola_id=eq.${escolaAtivaId}` },
+        () => qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId] }),
+      )
+      .subscribe();
+    return () => { void supabase.removeChannel(canal); };
+  }, [escolaAtivaId, qc]);
 
   // --- Etiquetas ---
   const { data: etiquetas } = useQuery({
@@ -219,6 +235,21 @@ export default function Atendimento() {
     for (const v of vinculos ?? []) m.set(v.conversa_id, [...(m.get(v.conversa_id) ?? []), v.etiqueta_id]);
     return m;
   }, [vinculos]);
+
+  // Sem filtro de escola_id possível nessa tabela (não tem a coluna) — o refetch já filtra por
+  // etiqueta_id (acima), então aqui só dispara a invalidação, sem risco de vazar dado de outra escola.
+  useEffect(() => {
+    if (!escolaAtivaId) return;
+    const canal = supabase
+      .channel(`atendimento-etiqueta-vinculos-${escolaAtivaId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "atendimento_etiqueta_conversas" },
+        () => qc.invalidateQueries({ queryKey: ["atendimento-etiqueta-vinculos"] }),
+      )
+      .subscribe();
+    return () => { void supabase.removeChannel(canal); };
+  }, [escolaAtivaId, qc]);
 
   const criarEtiquetaMut = useMutation({
     mutationFn: async ({ nome, cor }: { nome: string; cor: CorEtiqueta }) => {
@@ -361,7 +392,7 @@ export default function Atendimento() {
   const { data: mensagens } = useQuery({
     queryKey: ["atendimento-mensagens", conversaId],
     enabled: !!conversaId,
-    refetchInterval: 5_000,
+    refetchInterval: 60_000, // Realtime (abaixo) é a fonte principal; isso é só rede de segurança.
     queryFn: async () => {
       const { data, error } = await supabase.from("atendimento_mensagens" as any)
         .select("*").eq("conversa_id", conversaId!).order("created_at", { ascending: true }).limit(200);
@@ -369,6 +400,32 @@ export default function Atendimento() {
       return data as unknown as AtendimentoMensagem[];
     },
   });
+
+  // Realtime da conversa aberta: INSERT (mensagem nova, de qualquer lado) e UPDATE (wa_message_id
+  // chegando depois do envio, edição, mídia anexada em 2ª fase) — ambos precisam invalidar a lista de
+  // mensagens. Numa mensagem nova do contato, também marca como vista na hora (senão o contador de
+  // não lidas da lista lateral fica desatualizado até o próximo refetch de 60s).
+  useEffect(() => {
+    if (!conversaId) return;
+    const canal = supabase
+      .channel(`atendimento-mensagens-${conversaId}`)
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "atendimento_mensagens", filter: `conversa_id=eq.${conversaId}` },
+        (payload) => {
+          qc.invalidateQueries({ queryKey: ["atendimento-mensagens", conversaId] });
+          if ((payload.new as { remetente?: string })?.remetente === "contato") marcarVistaMut.mutate(conversaId);
+        },
+      )
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "atendimento_mensagens", filter: `conversa_id=eq.${conversaId}` },
+        () => qc.invalidateQueries({ queryKey: ["atendimento-mensagens", conversaId] }),
+      )
+      .subscribe();
+    return () => { void supabase.removeChannel(canal); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversaId, qc]);
 
   const fimDaLista = useRef<HTMLDivElement>(null);
   useEffect(() => { fimDaLista.current?.scrollIntoView({ block: "end" }); }, [mensagens, conversaId]);
@@ -664,7 +721,10 @@ export default function Atendimento() {
                 <>
                   <div className="flex items-center justify-between gap-2 border-b px-4 py-3">
                     <div className="min-w-0">
-                      <p className="truncate font-medium">{nomeOuTelefone(conversaAtual)}</p>
+                      <p className="truncate font-medium">
+                        {nomeOuTelefone(conversaAtual)}
+                        <span className="ml-1.5 text-xs font-normal text-muted-foreground">#{conversaAtual.numero}</span>
+                      </p>
                       <p className="truncate text-xs text-muted-foreground">{telefoneExibivel(conversaAtual)}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
@@ -753,7 +813,9 @@ export default function Atendimento() {
                   <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-4">
                     {(mensagens ?? []).map((m) =>
                       m.evento ? (
-                        <p key={m.id} className="py-1 text-center text-[11px] text-muted-foreground">{m.conteudo}</p>
+                        <p key={m.id} className="py-1 text-center text-[11px] text-muted-foreground">
+                          #{conversaAtual.numero} · {m.conteudo.replace(/\.$/, "")} · {horaCurta(m.created_at)}
+                        </p>
                       ) : (
                       <div key={m.id} className={`flex ${m.remetente === "contato" ? "justify-start" : "justify-end"}`}>
                         <div
