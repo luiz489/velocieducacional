@@ -601,6 +601,9 @@ interface HistoricoEscolarDados {
     diretor_rg: string;
     secretario_nome: string;
     secretario_rg: string;
+    logoDataUrl: string;
+    logoFormato: string;
+    logoAspectRatio: number;
   };
   aluno: {
     nome: string;
@@ -701,6 +704,12 @@ function addCabecalhoHistoricoEscolar(doc: jsPDF, d: HistoricoEscolarDados): num
   const yCaixaFim = y + 1.5;
   doc.setDrawColor(...HISTORICO_BORDA);
   doc.rect(14, yCaixaInicio, pageWidth - 28, yCaixaFim - yCaixaInicio);
+
+  if (escola.logoDataUrl) {
+    const alturaLogo = Math.min(yCaixaFim - yCaixaInicio - 3, 20);
+    const larguraLogo = Math.min(alturaLogo * (escola.logoAspectRatio || 1), 22);
+    doc.addImage(escola.logoDataUrl, escola.logoFormato || "PNG", 17, yCaixaInicio + 1.5, larguraLogo, alturaLogo);
+  }
 
   const yTitulo = yCaixaFim + 3;
   doc.setFillColor(...HISTORICO_FAIXA);

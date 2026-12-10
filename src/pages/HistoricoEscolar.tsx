@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
+import { useSignedUrl } from "@/hooks/useSignedUrl";
 import { toast } from "sonner";
 import { gerarHistoricoEscolarPDF } from "@/lib/relatorios";
 import { Button } from "@/components/ui/button";
@@ -86,6 +87,7 @@ export default function HistoricoEscolar() {
   const [cidadeEmissao, setCidadeEmissao] = useState("");
   const [dataEmissao, setDataEmissao] = useState(new Date().toISOString().slice(0, 10));
   const [codigoAutenticacao, setCodigoAutenticacao] = useState("");
+  const [gerandoPdf, setGerandoPdf] = useState(false);
 
   const { data: alunos } = useQuery({
     queryKey: ["alunos-historico-escolar", escolaAtivaId],
@@ -117,13 +119,15 @@ export default function HistoricoEscolar() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("escolas")
-        .select("nome, endereco, bairro, cidade, uf, cep, telefone, cie, inep, historico_linha1, historico_linha2, historico_orgao_regional, historico_ato_legal, historico_observacoes, historico_diretor_nome, historico_diretor_rg, historico_secretario_nome, historico_secretario_rg")
+        .select("nome, endereco, bairro, cidade, uf, cep, telefone, cie, inep, historico_linha1, historico_linha2, historico_orgao_regional, historico_ato_legal, historico_observacoes, historico_diretor_nome, historico_diretor_rg, historico_secretario_nome, historico_secretario_rg, logo_url")
         .eq("id", escolaAtivaId!)
         .single();
       if (error) throw error;
       return data;
     },
   });
+
+  const { data: logoUrlAssinada } = useSignedUrl("escola-logos", escola?.logo_url);
 
   const { data: componentesDiversificados } = useQuery({
     queryKey: ["historico-componentes-diversificados", escolaAtivaId],
@@ -277,7 +281,7 @@ export default function HistoricoEscolar() {
     setAnoForm({ ...anoForm, notas });
   };
 
-  const gerarPdf = () => {
+  const gerarPdf = async () => {
     if (!aluno || !escola || !anosSalvos || anosSalvos.length === 0) {
       toast.error("Cadastre pelo menos um ano letivo antes de gerar o documento.");
       return;
@@ -285,6 +289,34 @@ export default function HistoricoEscolar() {
     if (!serieSeguinte.trim()) {
       toast.error("Informe a série/ano seguinte (para onde o aluno vai, ou está apto a ir).");
       return;
+    }
+
+    setGerandoPdf(true);
+    let logoDataUrl = "";
+    let logoFormato = "";
+    let logoAspectRatio = 1;
+    if (logoUrlAssinada) {
+      try {
+        const resposta = await fetch(logoUrlAssinada);
+        const blob = await resposta.blob();
+        logoFormato = blob.type.includes("png") ? "PNG" : "JPEG";
+        logoDataUrl = await new Promise<string>((resolve, reject) => {
+          const leitor = new FileReader();
+          leitor.onload = () => resolve(leitor.result as string);
+          leitor.onerror = reject;
+          leitor.readAsDataURL(blob);
+        });
+        const imagem = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = reject;
+          img.src = logoDataUrl;
+        });
+        logoAspectRatio = imagem.naturalWidth / imagem.naturalHeight || 1;
+      } catch {
+        // Sem logo não impede gerar o histórico - segue sem imagem.
+        logoDataUrl = "";
+      }
     }
 
     // A lista de linhas da Parte Diversificada no PDF é o catálogo da escola, mas sem perder itens
@@ -313,6 +345,9 @@ export default function HistoricoEscolar() {
         diretor_rg: escola.historico_diretor_rg ?? "",
         secretario_nome: escola.historico_secretario_nome ?? "",
         secretario_rg: escola.historico_secretario_rg ?? "",
+        logoDataUrl,
+        logoFormato,
+        logoAspectRatio,
       },
       aluno: {
         nome: aluno.nome,
@@ -345,6 +380,7 @@ export default function HistoricoEscolar() {
       data_emissao: dataEmissao,
       codigo_autenticacao: codigoAutenticacao.trim(),
     });
+    setGerandoPdf(false);
   };
 
   const notasComIndice = anoForm?.notas.map((n, i) => ({ ...n, i })) ?? [];
@@ -489,7 +525,9 @@ export default function HistoricoEscolar() {
                   <Input id="codigo-autenticacao" className="mt-1" placeholder="Deixe em branco se a escola não usa" value={codigoAutenticacao} onChange={(e) => setCodigoAutenticacao(e.target.value)} />
                 </div>
               </div>
-              <Button onClick={gerarPdf}><FileDown className="h-4 w-4 mr-2" />Gerar PDF</Button>
+              <Button onClick={gerarPdf} disabled={gerandoPdf}>
+                <FileDown className="h-4 w-4 mr-2" />{gerandoPdf ? "Gerando..." : "Gerar PDF"}
+              </Button>
             </CardContent>
           </Card>
         </>
