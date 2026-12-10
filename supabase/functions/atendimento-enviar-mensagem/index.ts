@@ -34,7 +34,14 @@ Deno.serve(async (req: Request) => {
   try { corpo = await req.json(); } catch { /* sem corpo */ }
   const conversaId = String(corpo.conversa_id ?? "").trim();
   const texto = String(corpo.texto ?? "").trim();
-  if (!conversaId || !texto) return json({ ok: false, erro: "conversa_id e texto são obrigatórios." }, 400);
+  // Mídia: o cliente já subiu o arquivo pro bucket atendimento-midia antes de chamar esta função —
+  // aqui só recebe o caminho + metadados, nunca os bytes.
+  const midiaCorpo = corpo.midia as { path?: string; tipo?: string; mime?: string; nome?: string } | undefined;
+  const midiaPath = midiaCorpo?.path ? String(midiaCorpo.path).trim() : null;
+  const midiaTipo = midiaCorpo?.tipo ? String(midiaCorpo.tipo).trim() : null;
+  const midiaMime = midiaCorpo?.mime ? String(midiaCorpo.mime).trim() : null;
+  const midiaNome = midiaCorpo?.nome ? String(midiaCorpo.nome).slice(0, 200) : null;
+  if (!conversaId || (!texto && !midiaPath)) return json({ ok: false, erro: "conversa_id e (texto ou midia) são obrigatórios." }, 400);
 
   // Grava com o JWT de quem chama: a policy de SELECT em atendimento_conversas resolve a permissão
   // sozinha (precisa "comunicacao":"visualizar" na escola da conversa).
@@ -55,9 +62,21 @@ Deno.serve(async (req: Request) => {
   // ultima_mensagem_em/ultima_mensagem_previa são mantidos pela trigger atendimento_tocar_conversa.
   const { data: mensagem, error: errMsg } = await db
     .from("atendimento_mensagens")
-    .insert({ conversa_id: conversa.id, remetente: "humano", autor_id: usuario.user.id, conteudo: texto })
+    .insert({
+      conversa_id: conversa.id, remetente: "humano", autor_id: usuario.user.id, conteudo: texto,
+      midia_path: midiaPath, midia_tipo: midiaTipo, midia_mime: midiaMime, midia_nome: midiaNome,
+    })
     .select("id").single();
   if (errMsg || !mensagem) return json({ ok: false, erro: "Falha ao gravar a mensagem." }, 500);
+
+  // Mídia: assina uma URL temporária (1h) pro n8n passar direto pra WAHA — service role ignora a RLS
+  // do bucket, não precisa de permissão extra aqui.
+  let midiaUrl: string | null = null;
+  if (midiaPath) {
+    const { data: assinada } = await db.storage.from("atendimento-midia").createSignedUrl(midiaPath, 3600);
+    midiaUrl = assinada?.signedUrl ?? null;
+    if (!midiaUrl) return json({ ok: false, erro: "Mensagem registrada, mas não consegui gerar o link da mídia." }, 502);
+  }
 
   try {
     const segredo = await segredoN8n(db);
@@ -65,7 +84,10 @@ Deno.serve(async (req: Request) => {
     const resp = await fetch(N8N_URL, {
       method: "POST",
       headers: { "content-type": "application/json", "x-automacao-secret": segredo },
-      body: JSON.stringify({ sessao: cfg.sessao, telefone: conversa.telefone, mensagem: texto }),
+      body: JSON.stringify({
+        sessao: cfg.sessao, telefone: conversa.telefone, mensagem: texto,
+        midia: midiaPath ? { tipo: midiaTipo, mime: midiaMime, nome: midiaNome, url: midiaUrl } : undefined,
+      }),
       signal: AbortSignal.timeout(15_000),
     });
     if (!resp.ok) throw new Error(`n8n respondeu ${resp.status}: ${(await resp.text()).slice(0, 200)}`);

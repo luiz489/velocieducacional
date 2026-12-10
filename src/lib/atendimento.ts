@@ -15,14 +15,50 @@ export async function chamarAtendimentoConfigurar<T = any>(
   return data as T;
 }
 
-/** Chama a Edge Function "atendimento-enviar-mensagem" (resposta humana numa conversa). */
-export async function enviarMensagemAtendimento(conversaId: string, texto: string): Promise<void> {
-  const { data, error } = await supabase.functions.invoke("atendimento-enviar-mensagem", { body: { conversa_id: conversaId, texto } });
+export type MidiaTipo = "imagem" | "audio" | "video" | "arquivo";
+
+export const MIDIA_TIPO_POR_MIME = (mime: string): MidiaTipo =>
+  mime.startsWith("image/") ? "imagem" : mime.startsWith("audio/") ? "audio" : mime.startsWith("video/") ? "video" : "arquivo";
+
+export const MIDIA_MIME_ACEITOS = [
+  "image/jpeg", "image/png", "image/webp", "image/gif",
+  "audio/ogg", "audio/mpeg", "audio/mp4", "audio/webm", "audio/wav",
+  "video/mp4", "video/webm", "video/quicktime",
+  "application/pdf", "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "text/plain",
+].join(",");
+
+export const MIDIA_LIMITE_BYTES = 16 * 1024 * 1024;
+
+/** Sobe o arquivo direto pro bucket atendimento-midia (RLS do bucket valida a permissão) e devolve o
+ * path pra usar em enviarMensagemAtendimento. */
+export async function subirMidiaAtendimento(escolaId: string, conversaId: string, arquivo: File): Promise<{ path: string; tipo: MidiaTipo; mime: string; nome: string }> {
+  const nomeSeguro = arquivo.name.normalize("NFKD").replace(/[^\w.-]/g, "_").slice(-100) || "arquivo";
+  const path = `${escolaId}/${conversaId}/${Date.now()}-${nomeSeguro}`;
+  const { error } = await supabase.storage.from("atendimento-midia").upload(path, arquivo, { contentType: arquivo.type });
+  if (error) throw new Error(error.message);
+  return { path, tipo: MIDIA_TIPO_POR_MIME(arquivo.type), mime: arquivo.type, nome: arquivo.name };
+}
+
+/** Chama a Edge Function "atendimento-enviar-mensagem" (resposta humana numa conversa, com ou sem mídia). */
+export async function enviarMensagemAtendimento(
+  conversaId: string, texto: string, midia?: { path: string; tipo: MidiaTipo; mime: string; nome: string },
+): Promise<void> {
+  const { data, error } = await supabase.functions.invoke("atendimento-enviar-mensagem", { body: { conversa_id: conversaId, texto, midia } });
   if (error) {
     const corpo = await (error as { context?: Response }).context?.json?.().catch(() => null);
     throw new Error(corpo?.erro ?? error.message);
   }
   if (data && data.ok === false) throw new Error(data.erro ?? "Falha ao enviar a mensagem.");
+}
+
+/** URL assinada (1h) pra exibir uma mídia recebida/enviada — o bucket é privado. */
+export async function urlMidiaAtendimento(path: string): Promise<string | null> {
+  const { data } = await supabase.storage.from("atendimento-midia").createSignedUrl(path, 3600);
+  return data?.signedUrl ?? null;
 }
 
 /** Chama a Edge Function "atendimento-editar-mensagem" (editar mensagem já enviada, de verdade no WhatsApp). */
@@ -93,6 +129,10 @@ export type AtendimentoMensagem = {
   evento: boolean;
   wa_message_id: string | null;
   editado_em: string | null;
+  midia_path: string | null;
+  midia_tipo: MidiaTipo | null;
+  midia_mime: string | null;
+  midia_nome: string | null;
   created_at: string;
 };
 

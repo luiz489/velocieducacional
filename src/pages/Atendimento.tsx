@@ -27,16 +27,23 @@ import {
   editarMensagemAtendimento,
   enviarMensagemAtendimento,
   listarEquipeAtendimento,
+  subirMidiaAtendimento,
   transferirAtendimento,
+  urlMidiaAtendimento,
+  MIDIA_LIMITE_BYTES,
+  MIDIA_MIME_ACEITOS,
+  MIDIA_TIPO_POR_MIME,
   type AtendimentoConversa,
   type AtendimentoEtiqueta,
   type AtendimentoMensagem,
   type AtendimentoRespostaRapida,
   type CorEtiqueta,
+  type MidiaTipo,
 } from "@/lib/atendimento";
 import {
-  AlertTriangle, ArrowRightLeft, Archive, ArchiveRestore, Ban, Bot, EyeOff, Loader2, MessageCircle,
-  MessageSquareText, MoreVertical, Pencil, Plus, Search, Send, Trash2, User, UserCog,
+  AlertTriangle, ArrowRightLeft, Archive, ArchiveRestore, Ban, Bot, Download, EyeOff, File as FileIcon,
+  Loader2, MessageCircle, MessageSquareText, Mic, MoreVertical, Paperclip, Pencil, Plus, Search, Send,
+  Square, Trash2, User, UserCog, X,
 } from "lucide-react";
 
 type EstadoAtendimento = {
@@ -107,10 +114,40 @@ const COOLDOWN_EDICAO_MS = 60 * 1000;
 /** Só o próprio autor edita, só texto puro já enviado de verdade pro WhatsApp (tem wa_message_id), só
  * dentro da janela de ~15min do WhatsApp e com um intervalo mínimo entre edições seguidas. */
 function podeEditar(m: AtendimentoMensagem, userId: string | undefined, agora: number) {
-  if (m.remetente !== "humano" || m.evento || !m.wa_message_id || m.autor_id !== userId) return false;
+  if (m.remetente !== "humano" || m.evento || m.midia_path || !m.wa_message_id || m.autor_id !== userId) return false;
   if (agora - new Date(m.created_at).getTime() >= JANELA_EDICAO_MS) return false;
   if (m.editado_em && agora - new Date(m.editado_em).getTime() < COOLDOWN_EDICAO_MS) return false;
   return true;
+}
+
+/** Bolha de mídia: busca a URL assinada (1h, sem cache) só quando a mídia já chegou no bucket —
+ * recebida de um contato, o path só é ligado numa 2ª fase (ver atendimento-receber-midia). */
+function MidiaMensagem({ m }: { m: AtendimentoMensagem }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    setUrl(null);
+    if (m.midia_path) urlMidiaAtendimento(m.midia_path).then(setUrl);
+  }, [m.midia_path]);
+
+  if (!m.midia_path) {
+    return <p className="text-xs italic opacity-70">Recebendo {m.midia_tipo ?? "arquivo"}…</p>;
+  }
+  if (!url) return <p className="text-xs italic opacity-70">Carregando…</p>;
+
+  if (m.midia_tipo === "imagem") {
+    return <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={m.midia_nome ?? "Imagem"} className="max-h-60 rounded-md" /></a>;
+  }
+  if (m.midia_tipo === "audio") {
+    return <audio controls src={url} className="h-9 max-w-full" />;
+  }
+  if (m.midia_tipo === "video") {
+    return <video controls src={url} className="max-h-60 max-w-full rounded-md" />;
+  }
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 underline">
+      <FileIcon className="h-3.5 w-3.5" /> {m.midia_nome ?? "Arquivo"} <Download className="h-3 w-3" />
+    </a>
+  );
 }
 
 export default function Atendimento() {
@@ -452,10 +489,18 @@ export default function Atendimento() {
   });
 
   const [texto, setTexto] = useState("");
+  const [anexo, setAnexo] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const enviarMut = useMutation({
-    mutationFn: () => enviarMensagemAtendimento(conversaId!, texto.trim()),
+    mutationFn: async () => {
+      let midia: { path: string; tipo: MidiaTipo; mime: string; nome: string } | undefined;
+      if (anexo) midia = await subirMidiaAtendimento(conversaAtual!.escola_id, conversaId!, anexo);
+      await enviarMensagemAtendimento(conversaId!, texto.trim(), midia);
+    },
     onSuccess: () => {
       setTexto("");
+      setAnexo(null);
       qc.invalidateQueries({ queryKey: ["atendimento-mensagens", conversaId] });
       qc.invalidateQueries({ queryKey: ["atendimento-conversas", escolaAtivaId, verEncerradas] });
     },
@@ -463,9 +508,52 @@ export default function Atendimento() {
   });
 
   function enviar() {
-    if (!texto.trim() || enviarMut.isPending) return;
+    if ((!texto.trim() && !anexo) || enviarMut.isPending) return;
     enviarMut.mutate();
   }
+
+  function selecionarArquivo(e: { target: HTMLInputElement }) {
+    const arquivo = e.target.files?.[0];
+    e.target.value = "";
+    if (!arquivo) return;
+    if (arquivo.size > MIDIA_LIMITE_BYTES) { toast.error("Arquivo maior que 16MB — o WhatsApp não aceita."); return; }
+    setAnexo(arquivo);
+  }
+
+  // --- Gravação de áudio (nota de voz) ---
+  const [gravando, setGravando] = useState(false);
+  const gravadorRef = useRef<MediaRecorder | null>(null);
+  const trechosRef = useRef<Blob[]>([]);
+
+  async function iniciarGravacao() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]
+        .find((t) => MediaRecorder.isTypeSupported(t)) ?? "";
+      const gravador = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      trechosRef.current = [];
+      gravador.ondataavailable = (e) => { if (e.data.size > 0) trechosRef.current.push(e.data); };
+      gravador.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(trechosRef.current, { type: gravador.mimeType || "audio/webm" });
+        setAnexo(new File([blob], `audio-${Date.now()}.webm`, { type: blob.type }));
+      };
+      gravador.start();
+      gravadorRef.current = gravador;
+      setGravando(true);
+    } catch {
+      toast.error("Não consegui acessar o microfone.");
+    }
+  }
+  function pararGravacao() {
+    gravadorRef.current?.stop();
+    gravadorRef.current = null;
+    setGravando(false);
+  }
+  // Cancela gravação em andamento ao trocar de conversa.
+  useEffect(() => {
+    return () => { if (gravadorRef.current?.state === "recording") gravadorRef.current.stop(); };
+  }, [conversaId]);
 
   // --- Editar mensagem enviada ---
   // Relógio local só pra forçar o lápis de edição a desaparecer sozinho quando a janela/cooldown vencem.
@@ -827,7 +915,8 @@ export default function Atendimento() {
                               : "bg-primary text-primary-foreground"
                           }`}
                         >
-                          <p className="whitespace-pre-wrap">{m.conteudo}</p>
+                          {m.midia_tipo && <MidiaMensagem m={m} />}
+                          {m.conteudo && <p className="whitespace-pre-wrap">{m.conteudo}</p>}
                           <p className="mt-1 flex items-center gap-1 text-[10px] opacity-70">
                             {m.remetente === "ia" ? "IA · " : m.remetente === "humano" ? "Você · " : ""}
                             {horaCurta(m.created_at)}
@@ -855,7 +944,28 @@ export default function Atendimento() {
                       <Ban className="h-4 w-4" /> Contato bloqueado — a IA não responde e não é possível mandar mensagem por aqui.
                     </div>
                   ) : (
-                  <div className="flex gap-2 border-t p-3">
+                  <div className="flex flex-col gap-2 border-t p-3">
+                    {anexo && (
+                      <div className="flex items-center gap-2 rounded-md border bg-muted/50 px-2 py-1 text-xs">
+                        <Paperclip className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{anexo.name}</span>
+                        <span className="shrink-0 text-muted-foreground">({(anexo.size / 1024).toFixed(0)} KB)</span>
+                        <Button size="icon" variant="ghost" className="ml-auto h-5 w-5" onClick={() => setAnexo(null)}>
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    )}
+                  <div className="flex gap-2">
+                    <input ref={fileInputRef} type="file" accept={MIDIA_MIME_ACEITOS} className="hidden" onChange={selecionarArquivo} />
+                    <Button size="icon" variant="outline" title="Anexar arquivo" onClick={() => fileInputRef.current?.click()}>
+                      <Paperclip className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      size="icon" variant={gravando ? "destructive" : "outline"} title={gravando ? "Parar gravação" : "Gravar áudio"}
+                      onClick={gravando ? pararGravacao : iniciarGravacao}
+                    >
+                      {gravando ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                    </Button>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button size="icon" variant="outline" title="Respostas rápidas">
@@ -896,9 +1006,10 @@ export default function Atendimento() {
                       onChange={(e) => setTexto(e.target.value)}
                       onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); enviar(); } }}
                     />
-                    <Button size="icon" disabled={!texto.trim() || enviarMut.isPending} onClick={enviar}>
+                    <Button size="icon" disabled={(!texto.trim() && !anexo) || enviarMut.isPending} onClick={enviar}>
                       {enviarMut.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
                     </Button>
+                  </div>
                   </div>
                   )}
                 </>

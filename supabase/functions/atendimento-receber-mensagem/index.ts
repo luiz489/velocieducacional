@@ -156,8 +156,16 @@ Deno.serve(async (req: Request) => {
   const telefone = String(corpo.telefone ?? "").trim();
   const texto = String(corpo.texto ?? "").trim();
   const nomeContato = corpo.nome_contato ? String(corpo.nome_contato).slice(0, 200) : null;
-  if (!sessao || !telefone || !texto) {
-    return json({ ok: false, erro: "sessao, telefone e texto são obrigatórios." }, 400);
+  // Mídia: só os metadados chegam aqui (o arquivo em si vem depois, via atendimento-receber-midia —
+  // ver a função atendimento_tocar_conversa pra o mapeamento de tipo/ícone na prévia da lista).
+  const midiaMime = corpo.midia ? String((corpo.midia as Linha).mimetype ?? "").trim() : null;
+  const midiaNome = corpo.midia ? String((corpo.midia as Linha).filename ?? "").slice(0, 200) || null : null;
+  const midiaTipo = midiaMime?.startsWith("image/") ? "imagem"
+    : midiaMime?.startsWith("audio/") ? "audio"
+    : midiaMime?.startsWith("video/") ? "video"
+    : midiaMime ? "arquivo" : null;
+  if (!sessao || !telefone || (!texto && !midiaTipo)) {
+    return json({ ok: false, erro: "sessao e telefone são obrigatórios, e texto ou midia." }, 400);
   }
 
   const { data: todosCandidatos } = await db.from("escolas_whatsapp_avisos")
@@ -203,7 +211,9 @@ Deno.serve(async (req: Request) => {
     if (resolvido) await db.from("atendimento_conversas").update({ telefone_exibicao: resolvido }).eq("id", conversa.id);
   }
 
-  await db.from("atendimento_mensagens").insert({ conversa_id: conversa.id, remetente: "contato", conteudo: texto });
+  const { data: mensagemNova } = await db.from("atendimento_mensagens")
+    .insert({ conversa_id: conversa.id, remetente: "contato", conteudo: texto, midia_tipo: midiaTipo, midia_mime: midiaMime, midia_nome: midiaNome })
+    .select("id").single();
 
   const { data: historico } = await db.from("atendimento_mensagens")
     .select("remetente, conteudo").eq("conversa_id", conversa.id).order("created_at", { ascending: false }).limit(10);
@@ -226,6 +236,7 @@ Deno.serve(async (req: Request) => {
     ok: true,
     responder: !ehGrupo && conversa.modo === "ia" && telefoneAutorizado,
     conversa_id: conversa.id,
+    mensagem_id: mensagemNova?.id ?? null,
     escola_id: cfg.escola_id,
     instrucoes_extras: cfg.instrucoes_extras ?? null,
     historico: (historico ?? []).reverse(),
