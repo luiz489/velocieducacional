@@ -265,6 +265,52 @@ export default function Configuracoes() {
     onError: (e: any) => toast.error(e.message),
   });
 
+  const [permissoesExtraUnidade, setPermissoesExtraUnidade] = useState<UnidadeDoUsuario | null>(null);
+
+  const { data: papelPermissoesDaUnidade } = useQuery({
+    queryKey: ["papel-permissoes", permissoesExtraUnidade?.papel_id],
+    enabled: !!permissoesExtraUnidade,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("papel_permissoes")
+        .select("papel_id, permissao_id")
+        .eq("papel_id", permissoesExtraUnidade!.papel_id);
+      if (error) throw error;
+      return data as PapelPermissao[];
+    },
+  });
+
+  const { data: permissoesExtraAtuais } = useQuery({
+    queryKey: ["usuario-permissoes-extra", permissoesExtraUnidade?.usuario_escola_id],
+    enabled: !!permissoesExtraUnidade,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("usuario_permissoes_extra")
+        .select("permissao_id")
+        .eq("usuario_escola_id", permissoesExtraUnidade!.usuario_escola_id);
+      if (error) throw error;
+      return data as { permissao_id: string }[];
+    },
+  });
+
+  const toggleExtra = useMutation({
+    mutationFn: async ({ permissaoId, marcado }: { permissaoId: string; marcado: boolean }) => {
+      if (!permissoesExtraUnidade) return;
+      if (marcado) {
+        const { error } = await supabase.from("usuario_permissoes_extra").insert({
+          usuario_escola_id: permissoesExtraUnidade.usuario_escola_id, permissao_id: permissaoId,
+        });
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("usuario_permissoes_extra")
+          .delete().eq("usuario_escola_id", permissoesExtraUnidade.usuario_escola_id).eq("permissao_id", permissaoId);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["usuario-permissoes-extra", permissoesExtraUnidade?.usuario_escola_id] }),
+    onError: (e: any) => toast.error(e.message),
+  });
+
   const nomeDoPapel = (id: string) => papeis?.find((p) => p.id === id)?.nome ?? "";
   const escolasParaGravar = () =>
     grupoTemFiliais ? unidadesSelecionadas : escolaAtivaId ? [escolaAtivaId] : [];
@@ -545,6 +591,12 @@ export default function Configuracoes() {
                                 <>
                                   <Button
                                     size="sm" variant="ghost" className="h-5 px-1.5 text-[10px]"
+                                    onClick={() => setPermissoesExtraUnidade(un)}
+                                  >
+                                    Permissões extras
+                                  </Button>
+                                  <Button
+                                    size="sm" variant="ghost" className="h-5 px-1.5 text-[10px]"
                                     onClick={() => toggleAtivo.mutate({ id: un.usuario_escola_id, ativo: !un.ativo })}
                                   >
                                     {un.ativo ? "Desativar" : "Reativar"}
@@ -637,6 +689,52 @@ export default function Configuracoes() {
                   {adicionarUnidade.isPending ? "Liberando..." : "Liberar acesso"}
                 </Button>
               </DialogFooter>
+            </DialogContent>
+          </Dialog>
+
+          <Dialog open={!!permissoesExtraUnidade} onOpenChange={(o) => !o && setPermissoesExtraUnidade(null)}>
+            <DialogContent className="max-w-3xl">
+              <DialogHeader>
+                <DialogTitle>
+                  Permissões extras {permissoesExtraUnidade ? `— ${permissoesExtraUnidade.papel_nome}` : ""}
+                </DialogTitle>
+                <DialogDescription>
+                  Além do que o papel "{permissoesExtraUnidade?.papel_nome}" já dá (marcado e travado), você pode liberar
+                  permissões extras só para este vínculo, sem mudar o papel nem afetar outros usuários com o mesmo papel.
+                </DialogDescription>
+              </DialogHeader>
+              {permissoesExtraUnidade && (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Módulo</TableHead>
+                      {ACOES.map((a) => <TableHead key={a} className="text-center capitalize">{a}</TableHead>)}
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {modulos?.map((m) => (
+                      <TableRow key={m.id}>
+                        <TableCell className="font-medium">{m.nome}</TableCell>
+                        {ACOES.map((acao) => {
+                          const perm = permissoes?.find((p) => p.modulo_id === m.id && p.acao === acao);
+                          if (!perm) return <TableCell key={acao} />;
+                          const viaPapel = papelPermissoesDaUnidade?.some((pp) => pp.permissao_id === perm.id);
+                          const viaExtra = permissoesExtraAtuais?.some((pe) => pe.permissao_id === perm.id);
+                          return (
+                            <TableCell key={acao} className="text-center">
+                              <Checkbox
+                                checked={!!(viaPapel || viaExtra)}
+                                disabled={viaPapel}
+                                onCheckedChange={(v) => toggleExtra.mutate({ permissaoId: perm.id, marcado: !!v })}
+                              />
+                            </TableCell>
+                          );
+                        })}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
             </DialogContent>
           </Dialog>
         </TabsContent>
