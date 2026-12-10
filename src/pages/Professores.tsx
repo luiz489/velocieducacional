@@ -1,3 +1,4 @@
+import type { TablesInsert, TablesUpdate } from "@/integrations/supabase/types";
 import { DadosBancariosFields } from "@/components/DadosBancariosFields";
 import { dadosBancariosDe, dadosBancariosParaSalvar, validarDadosBancarios } from "@/lib/dadosBancarios";
 import { useState } from "react";
@@ -19,6 +20,7 @@ import { Plus, Pencil, Trash2, GraduationCap, Upload } from "lucide-react";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
 import { AvatarFoto } from "@/components/AvatarFoto";
 import { useCepLookup, mascaraCEP } from "@/hooks/useCepLookup";
+import { usePermissoes } from "@/hooks/usePermissoes";
 
 type Professor = {
   id: string;
@@ -94,6 +96,8 @@ const emptyForm = {
 export default function Professores() {
   const qc = useQueryClient();
   const { escolaAtivaId } = useEscolaAtiva();
+  const { can } = usePermissoes();
+  const vejoFinanceiro = can("rh_financeiro", "visualizar");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Professor | null>(null);
   const [novoId, setNovoId] = useState<string>("");
@@ -191,15 +195,14 @@ export default function Professores() {
 
   const save = useMutation({
     mutationFn: async () => {
-      const errosBanco = validarDadosBancarios(form);
-      if (errosBanco.length) throw new Error(errosBanco[0]);
-      const payload = {
+      if (vejoFinanceiro) {
+        const errosBanco = validarDadosBancarios(form);
+        if (errosBanco.length) throw new Error(errosBanco[0]);
+      }
+      const payload: TablesUpdate<"professores"> = {
         nome: form.nome,
         email: form.email || null,
         telefone: form.telefone || null,
-        cpf: form.cpf || null,
-        rg: form.rg || null,
-        data_nascimento: form.data_nascimento || null,
         endereco: form.endereco || null,
         cep: form.cep || null,
         bairro: form.bairro || null,
@@ -215,19 +218,29 @@ export default function Professores() {
         observacoes: form.observacoes || null,
         ativo: form.ativo,
         tipo_contratacao: form.tipo_contratacao,
-        cnpj: form.tipo_contratacao === "PJ" ? (form.cnpj || null) : null,
-        razao_social: form.tipo_contratacao === "PJ" ? (form.razao_social || null) : null,
-        ...dadosBancariosParaSalvar(form),
-        banco_nome: form.banco_nome || null,
-        valor_mensal: form.tipo_contratacao === "PJ" && form.valor_mensal ? Number(form.valor_mensal) : null,
-        dia_pagamento: form.tipo_contratacao === "PJ" && form.dia_pagamento ? Number(form.dia_pagamento) : null,
         user_id: form.user_id || null,
       };
+      // Campos financeiros/sensíveis: quem não tem permissão pra ver também recebe o
+      // formulário com eles mascarados (null) - não dá pra incluir no payload, ou a edição
+      // de qualquer outro campo apagaria CPF/RG/dados bancários de verdade no banco.
+      if (vejoFinanceiro) {
+        Object.assign(payload, {
+          cpf: form.cpf || null,
+          rg: form.rg || null,
+          data_nascimento: form.data_nascimento || null,
+          cnpj: form.tipo_contratacao === "PJ" ? (form.cnpj || null) : null,
+          razao_social: form.tipo_contratacao === "PJ" ? (form.razao_social || null) : null,
+          ...dadosBancariosParaSalvar(form),
+          banco_nome: form.banco_nome || null,
+          valor_mensal: form.tipo_contratacao === "PJ" && form.valor_mensal ? Number(form.valor_mensal) : null,
+          dia_pagamento: form.tipo_contratacao === "PJ" && form.dia_pagamento ? Number(form.dia_pagamento) : null,
+        });
+      }
       if (editing) {
         const { error } = await supabase.from("professores").update(payload).eq("id", editing.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("professores").insert({ ...payload, id: novoId, escola_id: escolaAtivaId });
+        const { error } = await supabase.from("professores").insert({ ...payload, id: novoId, escola_id: escolaAtivaId } as TablesInsert<"professores">);
         if (error) throw error;
       }
     },
@@ -398,15 +411,16 @@ export default function Professores() {
             </div>
             <div>
               <Label>CPF</Label>
-              <Input value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })} />
+              <Input value={form.cpf} disabled={!vejoFinanceiro} placeholder={!vejoFinanceiro ? "Sem permissão para ver" : undefined} onChange={(e) => setForm({ ...form, cpf: e.target.value })} />
             </div>
             <div>
               <Label>RG</Label>
-              <Input value={form.rg} onChange={(e) => setForm({ ...form, rg: e.target.value })} />
+              <Input value={form.rg} disabled={!vejoFinanceiro} placeholder={!vejoFinanceiro ? "Sem permissão para ver" : undefined} onChange={(e) => setForm({ ...form, rg: e.target.value })} />
             </div>
             <div>
               <Label>Data de Nascimento</Label>
-              <Input type="date" value={form.data_nascimento} onChange={(e) => setForm({ ...form, data_nascimento: e.target.value })} />
+              <Input type="date" value={form.data_nascimento} disabled={!vejoFinanceiro} onChange={(e) => setForm({ ...form, data_nascimento: e.target.value })} />
+              {!vejoFinanceiro && <p className="text-xs text-amber-600 mt-1">Sem permissão para ver</p>}
             </div>
             <div>
               <Label>Data de admissão</Label>
@@ -496,19 +510,19 @@ export default function Professores() {
                 <>
                   <div>
                     <Label>CNPJ</Label>
-                    <Input value={form.cnpj} onChange={(e) => setForm({ ...form, cnpj: e.target.value })} placeholder="00.000.000/0001-00" />
+                    <Input value={form.cnpj} disabled={!vejoFinanceiro} onChange={(e) => setForm({ ...form, cnpj: e.target.value })} placeholder={!vejoFinanceiro ? "Sem permissão para ver" : "00.000.000/0001-00"} />
                   </div>
                   <div>
                     <Label>Razão Social</Label>
-                    <Input value={form.razao_social} onChange={(e) => setForm({ ...form, razao_social: e.target.value })} />
+                    <Input value={form.razao_social} disabled={!vejoFinanceiro} placeholder={!vejoFinanceiro ? "Sem permissão para ver" : undefined} onChange={(e) => setForm({ ...form, razao_social: e.target.value })} />
                   </div>
                   <div>
                     <Label>Valor Mensal (R$)</Label>
-                    <Input type="number" step="0.01" value={form.valor_mensal} onChange={(e) => setForm({ ...form, valor_mensal: e.target.value })} placeholder="0,00" />
+                    <Input type="number" step="0.01" value={form.valor_mensal} disabled={!vejoFinanceiro} onChange={(e) => setForm({ ...form, valor_mensal: e.target.value })} placeholder={!vejoFinanceiro ? "Sem permissão para ver" : "0,00"} />
                   </div>
                   <div>
                     <Label>Dia de Pagamento</Label>
-                    <Select value={form.dia_pagamento} onValueChange={(v) => setForm({ ...form, dia_pagamento: v })}>
+                    <Select value={form.dia_pagamento} onValueChange={(v) => setForm({ ...form, dia_pagamento: v })} disabled={!vejoFinanceiro}>
                       <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {[5, 10, 15, 20, 25].map((d) => (
@@ -525,6 +539,7 @@ export default function Professores() {
                   value={dadosBancariosDe(form)}
                   onChange={(patch) => setForm({ ...form, ...patch })}
                   descricao="Usados para gerar o pagamento por arquivo bancário ou Pix."
+                  disabled={!vejoFinanceiro}
                 />
               </div>
             </div>
