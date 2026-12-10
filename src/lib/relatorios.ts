@@ -718,8 +718,7 @@ function addCabecalhoHistoricoEscolar(doc: jsPDF, d: HistoricoEscolarDados): num
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(...HISTORICO_NAVY);
-  const tipoTexto = d.tipo === "conclusao" ? "CONCLUSÃO" : "PROSSEGUIMENTO";
-  doc.text(`HISTÓRICO ESCOLAR – ENSINO FUNDAMENTAL (${tipoTexto})`, pageWidth / 2, yTitulo + 4.8, { align: "center" });
+  doc.text("HISTÓRICO ESCOLAR – ENSINO FUNDAMENTAL", pageWidth / 2, yTitulo + 4.8, { align: "center" });
   doc.setTextColor(0, 0, 0);
 
   return yTitulo + 7 + 3;
