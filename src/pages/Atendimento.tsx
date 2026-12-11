@@ -76,6 +76,16 @@ function telefoneExibivel(c: AtendimentoConversa): string {
   return formatarTelefone(c.telefone);
 }
 
+// O campo "número de teste" aceita tanto telefone normal quanto chat id cru (@lid/@c.us, colado do
+// inbox) — pra exibir de volta sem parecer "quebrado", tenta achar a conversa correspondente (mesma
+// comparação exata do backend) e usa o telefone_exibicao já resolvido dela, se tiver.
+function numeroTesteExibivel(numeroTeste: string, conversas: AtendimentoConversa[] | undefined): string {
+  if (!numeroTeste.includes("@")) return formatarTelefone(numeroTeste);
+  const conversa = conversas?.find((c) => c.telefone === numeroTeste);
+  if (conversa?.telefone_exibicao) return formatarTelefone(conversa.telefone_exibicao);
+  return `${numeroTeste} (ainda não identificado)`;
+}
+
 function nomeOuTelefone(c: AtendimentoConversa) {
   return c.contato_nome?.trim() || telefoneExibivel(c);
 }
@@ -675,7 +685,7 @@ export default function Atendimento() {
                 </div>
                 {!!estado?.numero_teste && (
                   <p className="text-xs font-medium text-amber-700">
-                    Modo de teste ativo — só {estado.numero_teste} recebe resposta automática agora.
+                    Modo de teste ativo — só {numeroTesteExibivel(estado.numero_teste, conversas)} recebe resposta automática agora.
                   </p>
                 )}
               </div>
