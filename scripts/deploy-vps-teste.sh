@@ -5,7 +5,7 @@
 # Nao mexe em WAHA, n8n, Tenis nem Caddy.
 set -euo pipefail
 
-VPS="${VPS:-root@149.56.228.208}"
+VPS="${VPS:-root@82.21.105.70}"
 KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 DIR=/opt/veloci-apps
 URL="${URL:-https://edu-teste.velociprime.com.br/}"

@@ -7,7 +7,7 @@ set -euo pipefail
 
 [ "${1:-}" = "--confirmo" ] || { echo "Isso muda a PRODUCAO (clientes reais). Rode com --confirmo se for isso mesmo."; exit 2; }
 
-VPS="${VPS:-root@149.56.228.208}"
+VPS="${VPS:-root@82.21.105.70}"
 KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 DIR=/opt/veloci-apps
 MANTER_BACKUPS=3
