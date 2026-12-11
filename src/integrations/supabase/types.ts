@@ -4732,7 +4732,7 @@ export type Database = {
           bairro: string | null
           banco_codigo: string | null
           banco_nome: string | null
-          cargo: string
+          cargo: string | null
           categoria_esocial: string
           cep: string | null
           chave_pix: string | null
@@ -4792,7 +4792,7 @@ export type Database = {
           bairro?: string | null
           banco_codigo?: string | null
           banco_nome?: string | null
-          cargo: string
+          cargo?: string | null
           categoria_esocial?: string
           cep?: string | null
           chave_pix?: string | null
@@ -4851,7 +4851,7 @@ export type Database = {
           bairro?: string | null
           banco_codigo?: string | null
           banco_nome?: string | null
-          cargo?: string
+          cargo?: string | null
           categoria_esocial?: string
           cep?: string | null
           chave_pix?: string | null

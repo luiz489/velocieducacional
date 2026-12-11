@@ -49,7 +49,7 @@ type Funcionario = {
   ctps_numero: string | null;
   ctps_serie: string | null;
   categoria_esocial: string;
-  cargo: string;
+  cargo: string | null;
   funcao: string | null;
   codigo_cbo: string | null;
   departamento: string | null;
@@ -142,7 +142,7 @@ export default function Funcionarios() {
       cor_raca: f.cor_raca ?? "", grau_instrucao: f.grau_instrucao ?? "",
       endereco: f.endereco ?? "", cep: f.cep ?? "", bairro: f.bairro ?? "", cidade: f.cidade ?? "", uf: f.uf ?? "", telefone: f.telefone ?? "", email: f.email ?? "",
       pis_pasep: f.pis_pasep ?? "", ctps_numero: f.ctps_numero ?? "", ctps_serie: f.ctps_serie ?? "",
-      categoria_esocial: f.categoria_esocial, cargo: f.cargo, funcao: f.funcao ?? "",
+      categoria_esocial: f.categoria_esocial, cargo: f.cargo ?? "", funcao: f.funcao ?? "",
       codigo_cbo: f.codigo_cbo ?? "", departamento: f.departamento ?? "",
       data_inicio_funcao: f.data_inicio_funcao ?? "", tipo_contrato: f.tipo_contrato,
       data_admissao: f.data_admissao, jornada_semanal_horas: f.jornada_semanal_horas != null ? String(f.jornada_semanal_horas) : "44",
@@ -199,7 +199,7 @@ export default function Funcionarios() {
         telefone: form.telefone || null,
         email: form.email || null,
         categoria_esocial: form.categoria_esocial,
-        cargo: form.cargo,
+        cargo: form.cargo || null,
         funcao: form.funcao || null,
         codigo_cbo: form.codigo_cbo || null,
         departamento: form.departamento || null,
@@ -313,7 +313,7 @@ export default function Funcionarios() {
                     </div>
                   </TableCell>
                   <TableCell className="text-sm">
-                    {f.cargo}
+                    {f.cargo || "—"}
                     {f.funcao && <div className="text-xs text-muted-foreground">{f.funcao}</div>}
                   </TableCell>
                   <TableCell className="text-sm text-muted-foreground">{f.departamento ?? "—"}</TableCell>
@@ -514,7 +514,7 @@ export default function Funcionarios() {
               <p className="text-sm font-medium text-muted-foreground mb-3">Cargo e contratação</p>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label>Cargo *</Label>
+                  <Label>Cargo</Label>
                   <Input value={form.cargo} onChange={(e) => setForm({ ...form, cargo: e.target.value })} placeholder="Ex: Secretária Escolar" />
                 </div>
                 <div>
@@ -562,7 +562,7 @@ export default function Funcionarios() {
               <p className="text-sm font-medium text-muted-foreground mb-3">Salário e benefícios</p>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <Label>Salário Base (R$) *</Label>
+                  <Label>Salário Base (R$)</Label>
                   <Input type="number" step="0.01" value={form.salario_base} disabled={!vejoFinanceiro} placeholder={!vejoFinanceiro ? "Sem permissão para ver" : undefined} onChange={(e) => setForm({ ...form, salario_base: e.target.value })} />
                 </div>
                 <div>
@@ -618,7 +618,7 @@ export default function Funcionarios() {
             <Button variant="outline" onClick={() => setOpen(false)}>Cancelar</Button>
             <Button
               onClick={() => save.mutate()}
-              disabled={!form.nome || !form.cpf || !form.cargo || !form.data_admissao || save.isPending}
+              disabled={!form.nome || !form.cpf || !form.data_admissao || save.isPending}
             >
               Salvar
             </Button>
