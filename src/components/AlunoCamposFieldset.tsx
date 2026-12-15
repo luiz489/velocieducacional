@@ -78,15 +78,21 @@ function visivel(config: CamposVisiveis | undefined, chave: string): boolean {
 
 /** Par de campos UF + Cidade: UF é uma lista fixa dos 27 estados; a Cidade
  * é buscada dinamicamente (API do IBGE) conforme a UF escolhida. */
+const EXTERIOR = "EXTERIOR";
+
 function CampoUfCidade({
-  labelCidade, labelUf, nomeCidade, nomeUf, ufInicial, cidadeInicial,
+  labelCidade, labelUf, nomeCidade, nomeUf, ufInicial, cidadeInicial, permitirExterior,
 }: {
   labelCidade: string; labelUf: string; nomeCidade: string; nomeUf: string;
-  ufInicial?: string | null; cidadeInicial?: string | null;
+  ufInicial?: string | null; cidadeInicial?: string | null; permitirExterior?: boolean;
 }) {
-  const [uf, setUf] = useState(ufInicial ?? "");
+  // Se vier um valor salvo que não é nenhuma UF brasileira (ex.: "Japão", de um
+  // aluno nascido no exterior), já abre direto no modo de texto livre.
+  const ufEstrangeira = permitirExterior && !!ufInicial && !ESTADOS.some((e) => e.uf === ufInicial);
+  const [uf, setUf] = useState(ufEstrangeira ? EXTERIOR : ufInicial ?? "");
   const [cidade, setCidade] = useState(cidadeInicial ?? "");
-  const { data: cidades, isLoading: carregandoCidades } = useCidadesPorUf(uf);
+  const [paisLivre, setPaisLivre] = useState(ufEstrangeira ? ufInicial ?? "" : "");
+  const { data: cidades, isLoading: carregandoCidades } = useCidadesPorUf(uf === EXTERIOR ? "" : uf);
 
   useEffect(() => {
     // Se trocar de UF e a cidade atual não pertencer mais a ela, limpa a escolha
@@ -101,6 +107,30 @@ function CampoUfCidade({
   // para o valor não sumir (ex.: Barretos pré-preenchida).
   const opcoesCidade = cidade && !cidades?.includes(cidade) ? [cidade, ...(cidades ?? [])] : (cidades ?? []);
 
+  if (uf === EXTERIOR) {
+    return (
+      <>
+        <div>
+          <Label htmlFor={nomeUf}>{labelUf}</Label>
+          <Input
+            id={nomeUf} name={nomeUf} className="mt-1" placeholder="País (ex.: Japão)"
+            value={paisLivre} onChange={(e) => setPaisLivre(e.target.value)}
+          />
+          <button type="button" onClick={() => { setUf(""); setPaisLivre(""); setCidade(""); }} className="text-xs text-muted-foreground underline mt-1">
+            Nasceu no Brasil
+          </button>
+        </div>
+        <div>
+          <Label htmlFor={nomeCidade}>{labelCidade}</Label>
+          <Input
+            id={nomeCidade} name={nomeCidade} className="mt-1" placeholder="Cidade/província"
+            value={cidade} onChange={(e) => setCidade(e.target.value)}
+          />
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       <div>
@@ -108,6 +138,7 @@ function CampoUfCidade({
         <select id={nomeUf} name={nomeUf} value={uf} onChange={(e) => setUf(e.target.value)} className={classeSelect}>
           <option value="">UF</option>
           {ESTADOS.map((e) => <option key={e.uf} value={e.uf}>{e.uf} - {e.nome}</option>)}
+          {permitirExterior && <option value={EXTERIOR}>Nascido no exterior</option>}
         </select>
       </div>
       <div>
@@ -318,6 +349,7 @@ export function AlunoCamposFieldset({
                   labelCidade="Cidade de Naturalidade" labelUf="UF de Naturalidade"
                   nomeCidade="naturalidade_cidade" nomeUf="naturalidade_uf"
                   ufInicial={defaultValues?.naturalidade_uf} cidadeInicial={defaultValues?.naturalidade_cidade}
+                  permitirExterior
                 />
                 <div>
                   <Label htmlFor="nacionalidade">Nacionalidade</Label>
@@ -453,6 +485,7 @@ export function AlunoCamposFieldset({
                 labelCidade="Naturalidade (Cidade)" labelUf="Naturalidade (UF)"
                 nomeCidade="responsavel_naturalidade_cidade" nomeUf="responsavel_naturalidade_uf"
                 ufInicial={defaultValues?.responsavel_naturalidade_uf} cidadeInicial={defaultValues?.responsavel_naturalidade_cidade}
+                permitirExterior
               />
             )}
             <div>
