@@ -232,7 +232,52 @@ export function gerarFichaAluno(aluno: AlunoData) {
   doc.save(`ficha_${aluno.nome.replace(/\s+/g, "_").toLowerCase()}.pdf`);
 }
 
-export function gerarBoletim(aluno: { nome: string; turma: string; ano_letivo?: number }, notas: NotaBoletim[]) {
+/** Colore as células de resultado (médias e situação) da tabela do boletim - compartilhado entre
+ * o layout bimestral e o simplificado, que só diferem nas colunas que existem. */
+function didParseCellBoletim(
+  data: any,
+  cols: { COLS_MEDIA: number[]; COL_FALTAS: number; COL_FREQ: number; COL_SITUACAO: number },
+) {
+  if (data.section !== "body") return;
+  const { COLS_MEDIA, COL_FALTAS, COL_FREQ, COL_SITUACAO } = cols;
+
+  if (data.column.index === COL_SITUACAO) {
+    data.cell.styles.fontStyle = "bold";
+    const val = data.cell.raw as string;
+    if (val === "Aprovado") data.cell.styles.textColor = [34, 139, 34];
+    else if (val === "Reprovado") data.cell.styles.textColor = [220, 38, 38];
+    else if (val === "Recuperação") data.cell.styles.textColor = [180, 140, 20];
+    else data.cell.styles.textColor = [100, 110, 120];
+  }
+
+  if (COLS_MEDIA.includes(data.column.index)) {
+    const val = parseFloat(data.cell.raw as string);
+    if (!isNaN(val)) {
+      data.cell.styles.fontStyle = "bold";
+      if (val >= 7) data.cell.styles.textColor = [34, 139, 34];
+      else if (val >= 5) data.cell.styles.textColor = [180, 140, 20];
+      else data.cell.styles.textColor = [220, 38, 38];
+    }
+  }
+
+  if (data.column.index === COL_FREQ) {
+    const val = parseFloat(data.cell.raw as string);
+    if (!isNaN(val) && val < 75) {
+      data.cell.styles.textColor = [220, 38, 38];
+      data.cell.styles.fontStyle = "bold";
+    }
+  }
+
+  if (data.column.index === COL_FALTAS && Number(data.cell.raw) > 0) {
+    data.cell.styles.textColor = [100, 110, 120];
+  }
+}
+
+export function gerarBoletim(
+  aluno: { nome: string; turma: string; ano_letivo?: number },
+  notas: NotaBoletim[],
+  modelo: "bimestral" | "simplificado" = "bimestral",
+) {
   const doc = new jsPDF();
   addHeader(doc, "Boletim Escolar");
 
@@ -252,86 +297,92 @@ export function gerarBoletim(aluno: { nome: string; turma: string; ano_letivo?: 
   y = addSectionTitle(doc, "Desempenho Acadêmico", y);
 
   const num = (v: number | null) => (v !== null ? v.toFixed(1) : "—");
-  // Colunas de resultado (semestres, final) ganham cor por faixa de nota.
-  const COLS_MEDIA = [4, 8, 9];
-  const COL_FALTAS = 10;
-  const COL_FREQ = 11;
-  const COL_SITUACAO = 12;
 
-  const tableBody = notas.map((n) => {
-    const porConceito = n.tipo_avaliacao === "conceito";
-    const faltas = (n.faltas_b1 ?? 0) + (n.faltas_b2 ?? 0) + (n.faltas_b3 ?? 0) + (n.faltas_b4 ?? 0);
-    return [
-      n.disciplina,
-      porConceito ? n.conceito_b1 ?? "—" : num(n.nota_b1),
-      porConceito ? n.conceito_b2 ?? "—" : num(n.nota_b2),
-      porConceito ? "—" : num(n.recuperacao_1sem),
-      porConceito ? "—" : num(n.resultado_1sem),
-      porConceito ? n.conceito_b3 ?? "—" : num(n.nota_b3),
-      porConceito ? n.conceito_b4 ?? "—" : num(n.nota_b4),
-      porConceito ? "—" : num(n.recuperacao_2sem),
-      porConceito ? "—" : num(n.resultado_2sem),
-      porConceito ? "—" : num(n.media_final),
-      String(faltas),
-      `${n.frequencia.toFixed(0)}%`,
-      porConceito ? "—" : n.situacao,
-    ];
-  });
+  if (modelo === "simplificado") {
+    // AV1 + AV2 + recuperação única -> Média Final (sem o par de colunas de semestre do bimestral).
+    const COLS_MEDIA = [3];
+    const COL_FALTAS = 4;
+    const COL_FREQ = 5;
+    const COL_SITUACAO = 6;
 
-  autoTable(doc, {
-    startY: y,
-    margin: { left: 14, right: 14 },
-    head: [[
-      "Disciplina", "1º bim", "2º bim", "Rec. 1º", "1º sem",
-      "3º bim", "4º bim", "Rec. 2º", "2º sem", "Final",
-      "Faltas", "Freq.", "Situação",
-    ]],
-    body: tableBody,
-    styles: { fontSize: 6.5, cellPadding: 2, halign: "center", font: "helvetica" },
-    headStyles: { fillColor: [26, 54, 93], textColor: 255, fontStyle: "bold", fontSize: 6 },
-    columnStyles: {
-      0: { halign: "left", fontStyle: "bold", cellWidth: 30 },
-      4: { fillColor: [238, 241, 246] },
-      8: { fillColor: [238, 241, 246] },
-      9: { fillColor: [238, 241, 246] },
-      12: { cellWidth: 20 },
-    },
-    alternateRowStyles: { fillColor: [245, 247, 250] },
-    didParseCell(data) {
-      if (data.section !== "body") return;
+    const tableBody = notas.map((n) => {
+      const porConceito = n.tipo_avaliacao === "conceito";
+      const faltas = (n.faltas_b1 ?? 0) + (n.faltas_b2 ?? 0) + (n.faltas_b3 ?? 0) + (n.faltas_b4 ?? 0);
+      return [
+        n.disciplina,
+        porConceito ? n.conceito_b1 ?? "—" : num(n.nota_b1),
+        porConceito ? n.conceito_b2 ?? "—" : num(n.nota_b2),
+        porConceito ? "—" : num(n.media_final),
+        String(faltas),
+        `${n.frequencia.toFixed(0)}%`,
+        porConceito ? "—" : n.situacao,
+      ];
+    });
 
-      if (data.column.index === COL_SITUACAO) {
-        data.cell.styles.fontStyle = "bold";
-        const val = data.cell.raw as string;
-        if (val === "Aprovado") data.cell.styles.textColor = [34, 139, 34];
-        else if (val === "Reprovado") data.cell.styles.textColor = [220, 38, 38];
-        else if (val === "Recuperação") data.cell.styles.textColor = [180, 140, 20];
-        else data.cell.styles.textColor = [100, 110, 120];
-      }
+    autoTable(doc, {
+      startY: y,
+      margin: { left: 14, right: 14 },
+      head: [["Disciplina", "AV1", "AV2", "Média Final", "Faltas", "Freq.", "Situação"]],
+      body: tableBody,
+      styles: { fontSize: 7, cellPadding: 2.5, halign: "center", font: "helvetica" },
+      headStyles: { fillColor: [26, 54, 93], textColor: 255, fontStyle: "bold", fontSize: 7 },
+      columnStyles: {
+        0: { halign: "left", fontStyle: "bold", cellWidth: 40 },
+        3: { fillColor: [238, 241, 246] },
+        6: { cellWidth: 24 },
+      },
+      alternateRowStyles: { fillColor: [245, 247, 250] },
+      didParseCell: (data) => didParseCellBoletim(data, { COLS_MEDIA, COL_FALTAS, COL_FREQ, COL_SITUACAO }),
+    });
+  } else {
+    // Colunas de resultado (semestres, final) ganham cor por faixa de nota.
+    const COLS_MEDIA = [4, 8, 9];
+    const COL_FALTAS = 10;
+    const COL_FREQ = 11;
+    const COL_SITUACAO = 12;
 
-      if (COLS_MEDIA.includes(data.column.index)) {
-        const val = parseFloat(data.cell.raw as string);
-        if (!isNaN(val)) {
-          data.cell.styles.fontStyle = "bold";
-          if (val >= 7) data.cell.styles.textColor = [34, 139, 34];
-          else if (val >= 5) data.cell.styles.textColor = [180, 140, 20];
-          else data.cell.styles.textColor = [220, 38, 38];
-        }
-      }
+    const tableBody = notas.map((n) => {
+      const porConceito = n.tipo_avaliacao === "conceito";
+      const faltas = (n.faltas_b1 ?? 0) + (n.faltas_b2 ?? 0) + (n.faltas_b3 ?? 0) + (n.faltas_b4 ?? 0);
+      return [
+        n.disciplina,
+        porConceito ? n.conceito_b1 ?? "—" : num(n.nota_b1),
+        porConceito ? n.conceito_b2 ?? "—" : num(n.nota_b2),
+        porConceito ? "—" : num(n.recuperacao_1sem),
+        porConceito ? "—" : num(n.resultado_1sem),
+        porConceito ? n.conceito_b3 ?? "—" : num(n.nota_b3),
+        porConceito ? n.conceito_b4 ?? "—" : num(n.nota_b4),
+        porConceito ? "—" : num(n.recuperacao_2sem),
+        porConceito ? "—" : num(n.resultado_2sem),
+        porConceito ? "—" : num(n.media_final),
+        String(faltas),
+        `${n.frequencia.toFixed(0)}%`,
+        porConceito ? "—" : n.situacao,
+      ];
+    });
 
-      if (data.column.index === COL_FREQ) {
-        const val = parseFloat(data.cell.raw as string);
-        if (!isNaN(val) && val < 75) {
-          data.cell.styles.textColor = [220, 38, 38];
-          data.cell.styles.fontStyle = "bold";
-        }
-      }
-
-      if (data.column.index === COL_FALTAS && Number(data.cell.raw) > 0) {
-        data.cell.styles.textColor = [100, 110, 120];
-      }
-    },
-  });
+    autoTable(doc, {
+      startY: y,
+      margin: { left: 14, right: 14 },
+      head: [[
+        "Disciplina", "1º bim", "2º bim", "Rec. 1º", "1º sem",
+        "3º bim", "4º bim", "Rec. 2º", "2º sem", "Final",
+        "Faltas", "Freq.", "Situação",
+      ]],
+      body: tableBody,
+      styles: { fontSize: 6.5, cellPadding: 2, halign: "center", font: "helvetica" },
+      headStyles: { fillColor: [26, 54, 93], textColor: 255, fontStyle: "bold", fontSize: 6 },
+      columnStyles: {
+        0: { halign: "left", fontStyle: "bold", cellWidth: 30 },
+        4: { fillColor: [238, 241, 246] },
+        8: { fillColor: [238, 241, 246] },
+        9: { fillColor: [238, 241, 246] },
+        12: { cellWidth: 20 },
+      },
+      alternateRowStyles: { fillColor: [245, 247, 250] },
+      didParseCell: (data) => didParseCellBoletim(data, { COLS_MEDIA, COL_FALTAS, COL_FREQ, COL_SITUACAO }),
+    });
+  }
 
   // Summary
   const finalY = (doc as any).lastAutoTable.finalY + 10;

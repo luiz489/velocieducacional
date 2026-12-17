@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
 import { gerarBoletim } from "@/lib/relatorios";
-import { avaliaPorConceito, fecharBoletim, MEDIAS_PADRAO, type SituacaoBoletim } from "@/lib/boletim";
+import { avaliaPorConceito, fecharBoletim, MEDIAS_PADRAO, type ModeloAvaliacao, type SituacaoBoletim } from "@/lib/boletim";
 
 const ANO_TODO = "ano";
 
@@ -145,20 +145,25 @@ export default function Pedagogico() {
     },
   });
 
-  const { data: mediasEscola } = useQuery({
-    queryKey: ["medias-escola", escolaAtivaId],
+  const { data: avaliacaoEscola } = useQuery({
+    queryKey: ["avaliacao-escola", escolaAtivaId],
     enabled: !!escolaAtivaId,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("escolas")
-        .select("media_aprovacao, media_recuperacao")
+        .select("media_aprovacao, media_recuperacao, modelo_avaliacao")
         .eq("id", escolaAtivaId!)
         .single();
       if (error) throw error;
-      return { aprovacao: Number(data.media_aprovacao), recuperacao: Number(data.media_recuperacao) };
+      return {
+        medias: { aprovacao: Number(data.media_aprovacao), recuperacao: Number(data.media_recuperacao) },
+        modelo: (data.modelo_avaliacao === "simplificado" ? "simplificado" : "bimestral") as ModeloAvaliacao,
+      };
     },
   });
-  const medias = mediasEscola ?? MEDIAS_PADRAO;
+  const medias = avaliacaoEscola?.medias ?? MEDIAS_PADRAO;
+  const modeloAvaliacao = avaliacaoEscola?.modelo ?? "bimestral";
+  const simplificado = modeloAvaliacao === "simplificado";
 
   useEffect(() => {
     if (turmas && turmas.length > 0 && !turmaId) setTurmaId(turmas[0].id);
@@ -319,7 +324,7 @@ export default function Pedagogico() {
     r.aluno_nome.toLowerCase().includes(search.toLowerCase()),
   );
 
-  const comFechamento = filtrados.map((r) => ({ ...r, ...fecharBoletim(r, medias) }));
+  const comFechamento = filtrados.map((r) => ({ ...r, ...fecharBoletim(r, medias, modeloAvaliacao) }));
 
   // Percentual de frequência do recorte escolhido (bimestre ou ano todo).
   const frequenciaDo = (r: (typeof filtrados)[number]) => {
@@ -375,7 +380,7 @@ export default function Pedagogico() {
       }
 
       const notas = linhas.map((l) => {
-        const f = fecharBoletim(l, medias);
+        const f = fecharBoletim(l, medias, modeloAvaliacao);
         return {
           disciplina: l.disciplina ?? "—",
           tipo_avaliacao: l.tipo_avaliacao ?? "nota",
@@ -394,7 +399,7 @@ export default function Pedagogico() {
         };
       });
 
-      gerarBoletim({ nome: alunoNome, turma: turmaNome, ano_letivo: turmaAnoLetivo }, notas);
+      gerarBoletim({ nome: alunoNome, turma: turmaNome, ano_letivo: turmaAnoLetivo }, notas, modeloAvaliacao);
       toast.success("Boletim gerado!");
     } catch (e) {
       toast.error("Erro ao gerar boletim: " + (e as Error).message);
@@ -521,7 +526,9 @@ export default function Pedagogico() {
                   <p className="text-xs text-muted-foreground">
                     {porConceito
                       ? "Disciplina avaliada por conceito: clique na célula e escreva o conceito do bimestre."
-                      : "Clique na célula para lançar a nota do bimestre (0 a 10). A recuperação do semestre substitui a média quando for maior."}
+                      : simplificado
+                        ? "Clique na célula para lançar AV1, AV2 e a recuperação (0 a 10). A recuperação substitui a média quando for maior."
+                        : "Clique na célula para lançar a nota do bimestre (0 a 10). A recuperação do semestre substitui a média quando for maior."}
                   </p>
                 </div>
 
@@ -554,6 +561,44 @@ export default function Pedagogico() {
                       ))}
                       {comFechamento.length === 0 && (
                         <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">Nenhum aluno matriculado nesta turma.</TableCell></TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                ) : simplificado ? (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="min-w-[180px] sticky left-0 bg-card">Aluno</TableHead>
+                        <TableHead className="text-center w-20">AV1</TableHead>
+                        <TableHead className="text-center w-20">AV2</TableHead>
+                        <TableHead className="text-center w-20">Recuperação</TableHead>
+                        <TableHead className="text-center w-20 bg-muted/30">Média Final</TableHead>
+                        <TableHead className="text-center">Situação</TableHead>
+                        <TableHead className="text-center w-10">Boletim</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {comFechamento.map((a) => (
+                        <TableRow key={a.matricula_id}>
+                          <TableCell className="font-medium sticky left-0 bg-card">{a.aluno_nome}</TableCell>
+                          <TableCell className="text-center">
+                            <CelulaNota value={a.nota_b1} onCommit={(v) => salvarNota.mutate({ matriculaId: a.matricula_id, bimestre: 1, nota: v })} />
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <CelulaNota value={a.nota_b2} onCommit={(v) => salvarNota.mutate({ matriculaId: a.matricula_id, bimestre: 2, nota: v })} />
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <CelulaNota value={a.recuperacao_1sem} onCommit={(v) => salvarRecuperacao.mutate({ matriculaId: a.matricula_id, semestre: 1, nota: v })} />
+                          </TableCell>
+                          <TableCell className={`text-center font-bold bg-muted/30 ${corDaNota(a.media_final)}`}>
+                            {a.media_final !== null ? a.media_final.toFixed(1) : "—"}
+                          </TableCell>
+                          <TableCell className="text-center">{getSituacaoBadge(a.situacao)}</TableCell>
+                          <TableCell className="text-center">{botaoBoletim(a.matricula_id, a.aluno_nome)}</TableCell>
+                        </TableRow>
+                      ))}
+                      {comFechamento.length === 0 && (
+                        <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground">Nenhum aluno matriculado nesta turma.</TableCell></TableRow>
                       )}
                     </TableBody>
                   </Table>
