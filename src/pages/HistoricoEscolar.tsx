@@ -33,6 +33,8 @@ type AnoForm = {
   estabelecimento: string;
   municipio: string;
   uf: string;
+  carga_horaria_bnc: string;
+  carga_horaria_diversificada: string;
   carga_horaria_total: string;
   frequencia_percentual: string;
   resultado_final: string;
@@ -72,6 +74,8 @@ function anoFormVazio(defaults: { estabelecimento: string; municipio: string; uf
     estabelecimento: defaults.estabelecimento,
     municipio: defaults.municipio,
     uf: defaults.uf,
+    carga_horaria_bnc: "",
+    carga_horaria_diversificada: "",
     carga_horaria_total: "",
     frequencia_percentual: "",
     resultado_final: "",
@@ -135,7 +139,7 @@ export default function HistoricoEscolar() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("escolas")
-        .select("nome, endereco, bairro, cidade, uf, cep, telefone, cie, inep, historico_linha1, historico_linha2, historico_orgao_regional, historico_ato_legal, historico_observacoes, historico_diretor_nome, historico_diretor_rg, historico_secretario_nome, historico_secretario_rg, logo_url")
+        .select("nome, endereco, bairro, cidade, uf, cep, telefone, cie, inep, historico_linha1, historico_linha2, historico_orgao_regional, historico_ato_legal, historico_observacoes, historico_diretor_nome, historico_diretor_rg, logo_url")
         .eq("id", escolaAtivaId!)
         .single();
       if (error) throw error;
@@ -167,7 +171,7 @@ export default function HistoricoEscolar() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("historico_escolar_anos")
-        .select("id, ano_letivo, serie, estabelecimento, municipio, uf, carga_horaria_total, frequencia_percentual, resultado_final, turno, turma_nome, numero_chamada, dias_letivos, faltas, historico_escolar_notas ( disciplina, area_conhecimento, nota, ordem ), historico_escolar_notas_bimestrais ( disciplina, bimestre, nota )")
+        .select("id, ano_letivo, serie, estabelecimento, municipio, uf, carga_horaria_bnc, carga_horaria_diversificada, carga_horaria_total, frequencia_percentual, resultado_final, turno, turma_nome, numero_chamada, dias_letivos, faltas, historico_escolar_notas ( disciplina, area_conhecimento, nota, ordem ), historico_escolar_notas_bimestrais ( disciplina, bimestre, nota )")
         .eq("aluno_id", alunoId)
         .order("ano_letivo");
       if (error) throw error;
@@ -213,6 +217,8 @@ export default function HistoricoEscolar() {
       estabelecimento: ano.estabelecimento,
       municipio: ano.municipio ?? "",
       uf: ano.uf ?? "",
+      carga_horaria_bnc: ano.carga_horaria_bnc ?? "",
+      carga_horaria_diversificada: ano.carga_horaria_diversificada ?? "",
       carga_horaria_total: ano.carga_horaria_total ?? "",
       frequencia_percentual: ano.frequencia_percentual ?? "",
       resultado_final: ano.resultado_final ?? "",
@@ -255,6 +261,8 @@ export default function HistoricoEscolar() {
           estabelecimento: anoForm.estabelecimento.trim(),
           municipio: anoForm.municipio.trim() || null,
           uf: anoForm.uf.trim() || null,
+          carga_horaria_bnc: anoForm.carga_horaria_bnc.trim() || null,
+          carga_horaria_diversificada: anoForm.carga_horaria_diversificada.trim() || null,
           carga_horaria_total: anoForm.carga_horaria_total.trim() || null,
           frequencia_percentual: anoForm.frequencia_percentual.trim() || null,
           resultado_final: anoForm.resultado_final.trim() || null,
@@ -404,8 +412,6 @@ export default function HistoricoEscolar() {
         observacoes: escola.historico_observacoes ?? "",
         diretor_nome: escola.historico_diretor_nome ?? "",
         diretor_rg: escola.historico_diretor_rg ?? "",
-        secretario_nome: escola.historico_secretario_nome ?? "",
-        secretario_rg: escola.historico_secretario_rg ?? "",
         logoDataUrl,
         logoFormato,
         logoAspectRatio,
@@ -427,6 +433,8 @@ export default function HistoricoEscolar() {
         estabelecimento: a.estabelecimento,
         municipio: a.municipio ?? "",
         uf: a.uf ?? "",
+        carga_horaria_bnc: a.carga_horaria_bnc ?? "",
+        carga_horaria_diversificada: a.carga_horaria_diversificada ?? "",
         carga_horaria_total: a.carga_horaria_total ?? "",
         frequencia_percentual: a.frequencia_percentual ?? "",
         resultado_final: a.resultado_final ?? "",
@@ -632,6 +640,14 @@ export default function HistoricoEscolar() {
                 <div>
                   <Label htmlFor="uf">Estado</Label>
                   <Input id="uf" className="mt-1" maxLength={2} value={anoForm.uf} onChange={(e) => setAnoForm({ ...anoForm, uf: e.target.value.toUpperCase() })} />
+                </div>
+                <div>
+                  <Label htmlFor="carga-bnc">Carga Horária Base Nac. Comum</Label>
+                  <Input id="carga-bnc" className="mt-1" placeholder="Ex: 880" value={anoForm.carga_horaria_bnc} onChange={(e) => setAnoForm({ ...anoForm, carga_horaria_bnc: e.target.value })} />
+                </div>
+                <div>
+                  <Label htmlFor="carga-diversificada">Carga Horária Parte Diversificada</Label>
+                  <Input id="carga-diversificada" className="mt-1" placeholder="Ex: 120" value={anoForm.carga_horaria_diversificada} onChange={(e) => setAnoForm({ ...anoForm, carga_horaria_diversificada: e.target.value })} />
                 </div>
                 <div>
                   <Label htmlFor="carga-total">Carga Horária Total</Label>

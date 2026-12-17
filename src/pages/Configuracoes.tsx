@@ -922,8 +922,6 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
   const [historicoObservacoes, setHistoricoObservacoes] = useState("");
   const [historicoDiretorNome, setHistoricoDiretorNome] = useState("");
   const [historicoDiretorRg, setHistoricoDiretorRg] = useState("");
-  const [historicoSecretarioNome, setHistoricoSecretarioNome] = useState("");
-  const [historicoSecretarioRg, setHistoricoSecretarioRg] = useState("");
   const [salvandoHistorico, setSalvandoHistorico] = useState(false);
   const [novoComponenteDiversificado, setNovoComponenteDiversificado] = useState("");
   const [mediaAprovacao, setMediaAprovacao] = useState("7");
@@ -946,8 +944,6 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
       setHistoricoObservacoes((escola as any).historico_observacoes ?? "");
       setHistoricoDiretorNome((escola as any).historico_diretor_nome ?? "");
       setHistoricoDiretorRg((escola as any).historico_diretor_rg ?? "");
-      setHistoricoSecretarioNome((escola as any).historico_secretario_nome ?? "");
-      setHistoricoSecretarioRg((escola as any).historico_secretario_rg ?? "");
       setMediaAprovacao(String((escola as any).media_aprovacao ?? 7));
       setMediaRecuperacao(String((escola as any).media_recuperacao ?? 5));
     }
@@ -1195,8 +1191,6 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
         historico_observacoes: historicoObservacoes.trim() || null,
         historico_diretor_nome: historicoDiretorNome.trim() || null,
         historico_diretor_rg: historicoDiretorRg.trim() || null,
-        historico_secretario_nome: historicoSecretarioNome.trim() || null,
-        historico_secretario_rg: historicoSecretarioRg.trim() || null,
       })
       .eq("id", escolaId);
     setSalvandoHistorico(false);
@@ -1543,26 +1537,6 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
                 className="mt-1"
                 value={historicoDiretorRg}
                 onChange={(e) => setHistoricoDiretorRg(e.target.value)}
-                maxLength={40}
-              />
-            </div>
-            <div>
-              <Label htmlFor="historico-secretario-nome">Nome do(a) secretário(a) de escola</Label>
-              <Input
-                id="historico-secretario-nome"
-                className="mt-1"
-                value={historicoSecretarioNome}
-                onChange={(e) => setHistoricoSecretarioNome(e.target.value)}
-                maxLength={160}
-              />
-            </div>
-            <div>
-              <Label htmlFor="historico-secretario-rg">RG do(a) secretário(a)</Label>
-              <Input
-                id="historico-secretario-rg"
-                className="mt-1"
-                value={historicoSecretarioRg}
-                onChange={(e) => setHistoricoSecretarioRg(e.target.value)}
                 maxLength={40}
               />
             </div>

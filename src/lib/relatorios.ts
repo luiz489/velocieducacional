@@ -632,6 +632,8 @@ interface HistoricoEscolarAno {
   estabelecimento: string;
   municipio: string;
   uf: string;
+  carga_horaria_bnc: string;
+  carga_horaria_diversificada: string;
   carga_horaria_total: string;
   frequencia_percentual: string;
   resultado_final: string;
@@ -651,8 +653,6 @@ interface HistoricoEscolarDados {
     observacoes: string;
     diretor_nome: string;
     diretor_rg: string;
-    secretario_nome: string;
-    secretario_rg: string;
     logoDataUrl: string;
     logoFormato: string;
     logoAspectRatio: number;
@@ -919,6 +919,8 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     ],
     body: [
       ...corpoComponentes,
+      [{ content: "Carga Horária Base Nacional Comum (Horas)", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.carga_horaria_bnc?.trim() || "-")],
+      [{ content: "Carga Horária Parte Diversificada (Horas)", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.carga_horaria_diversificada?.trim() || "-")],
       [{ content: "Carga Horária Total (Horas)", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.carga_horaria_total?.trim() || "-")],
       [{ content: "Frequência Global (%)", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.frequencia_percentual?.trim() || "-")],
       [{ content: "Resultado Final", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.resultado_final?.trim() || "-")],
@@ -1012,18 +1014,15 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
   y += 10;
 
   doc.setDrawColor(100, 110, 120);
-  doc.line(20, y, 95, y);
-  doc.line(115, y, 190, y);
+  doc.line(pageWidth / 2 - 45, y, pageWidth / 2 + 45, y);
   y += 3.5;
   doc.setFontSize(7.5);
   doc.setFont("helvetica", "bold");
-  doc.text(d.escola.secretario_nome || "—", 57.5, y, { align: "center" });
-  doc.text(d.escola.diretor_nome || "—", 152.5, y, { align: "center" });
+  doc.text(d.escola.diretor_nome || "—", pageWidth / 2, y, { align: "center" });
   y += 3.2;
   doc.setFont("helvetica", "normal");
   doc.setFontSize(6);
-  doc.text(`Secretário(a) de Escola${d.escola.secretario_rg ? ` – RG ${d.escola.secretario_rg}` : ""}`, 57.5, y, { align: "center" });
-  doc.text(`Diretor(a) de Escola${d.escola.diretor_rg ? ` – RG ${d.escola.diretor_rg}` : ""}`, 152.5, y, { align: "center" });
+  doc.text(`Diretor(a) de Escola${d.escola.diretor_rg ? ` – RG ${d.escola.diretor_rg}` : ""}`, pageWidth / 2, y, { align: "center" });
 
   doc.save(`historico_escolar_${d.aluno.nome.replace(/\s+/g, "_").toLowerCase()}.pdf`);
 }

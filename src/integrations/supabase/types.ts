@@ -5040,6 +5040,8 @@ export type Database = {
         Row: {
           aluno_id: string
           ano_letivo: number
+          carga_horaria_bnc: string | null
+          carga_horaria_diversificada: string | null
           carga_horaria_total: string | null
           created_at: string
           dias_letivos: string | null
@@ -5062,6 +5064,8 @@ export type Database = {
         Insert: {
           aluno_id: string
           ano_letivo: number
+          carga_horaria_bnc?: string | null
+          carga_horaria_diversificada?: string | null
           carga_horaria_total?: string | null
           created_at?: string
           dias_letivos?: string | null
@@ -5083,6 +5087,8 @@ export type Database = {
         Update: {
           aluno_id?: string
           ano_letivo?: number
+          carga_horaria_bnc?: string | null
+          carga_horaria_diversificada?: string | null
           carga_horaria_total?: string | null
           created_at?: string
           dias_letivos?: string | null
