@@ -19,7 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
 import { gerarBoletim } from "@/lib/relatorios";
-import { avaliaPorConceito, fecharBoletim, type SituacaoBoletim } from "@/lib/boletim";
+import { avaliaPorConceito, fecharBoletim, MEDIAS_PADRAO, type SituacaoBoletim } from "@/lib/boletim";
 
 const ANO_TODO = "ano";
 
@@ -144,6 +144,21 @@ export default function Pedagogico() {
       return data;
     },
   });
+
+  const { data: mediasEscola } = useQuery({
+    queryKey: ["medias-escola", escolaAtivaId],
+    enabled: !!escolaAtivaId,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("escolas")
+        .select("media_aprovacao, media_recuperacao")
+        .eq("id", escolaAtivaId!)
+        .single();
+      if (error) throw error;
+      return { aprovacao: Number(data.media_aprovacao), recuperacao: Number(data.media_recuperacao) };
+    },
+  });
+  const medias = mediasEscola ?? MEDIAS_PADRAO;
 
   useEffect(() => {
     if (turmas && turmas.length > 0 && !turmaId) setTurmaId(turmas[0].id);
@@ -304,7 +319,7 @@ export default function Pedagogico() {
     r.aluno_nome.toLowerCase().includes(search.toLowerCase()),
   );
 
-  const comFechamento = filtrados.map((r) => ({ ...r, ...fecharBoletim(r) }));
+  const comFechamento = filtrados.map((r) => ({ ...r, ...fecharBoletim(r, medias) }));
 
   // Percentual de frequência do recorte escolhido (bimestre ou ano todo).
   const frequenciaDo = (r: (typeof filtrados)[number]) => {
@@ -360,7 +375,7 @@ export default function Pedagogico() {
       }
 
       const notas = linhas.map((l) => {
-        const f = fecharBoletim(l);
+        const f = fecharBoletim(l, medias);
         return {
           disciplina: l.disciplina ?? "—",
           tipo_avaliacao: l.tipo_avaliacao ?? "nota",

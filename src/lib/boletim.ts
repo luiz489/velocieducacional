@@ -8,7 +8,12 @@
 //   média do semestre  = (B1 + B2) / 2        -> só quando os dois bimestres têm nota
 //   resultado          = recuperação substitui a média quando é maior
 //   média final        = (resultado 1º sem + resultado 2º sem) / 2
-//   situação           >= 7 Aprovado · >= 5 Recuperação · < 5 Reprovado · incompleto Cursando
+//   situação           >= média de aprovação da escola -> Aprovado
+//                      >= média de recuperação da escola -> Recuperação
+//                      < média de recuperação -> Reprovado · incompleto Cursando
+//
+// As duas médias (aprovação e recuperação) são configuráveis por escola (Configurações >
+// Modelo de Avaliação) - não existe mais um valor fixo igual pra todas.
 //
 // Frequência NÃO entra na situação: o percentual aparece do lado, com seu próprio alerta
 // abaixo de 75%, mas não reprova ninguém automaticamente.
@@ -46,7 +51,14 @@ function resultadoDoSemestre(media: number | null, recuperacao: number | null): 
   return Math.max(media, recuperacao);
 }
 
-export function fecharBoletim(n: NotasBimestrais): FechamentoBoletim {
+export interface MediasEscola {
+  aprovacao: number;
+  recuperacao: number;
+}
+
+export const MEDIAS_PADRAO: MediasEscola = { aprovacao: 7, recuperacao: 5 };
+
+export function fecharBoletim(n: NotasBimestrais, medias: MediasEscola = MEDIAS_PADRAO): FechamentoBoletim {
   const media_1sem = mediaDoSemestre(n.nota_b1, n.nota_b2);
   const media_2sem = mediaDoSemestre(n.nota_b3, n.nota_b4);
   const resultado_1sem = resultadoDoSemestre(media_1sem, n.recuperacao_1sem);
@@ -59,7 +71,7 @@ export function fecharBoletim(n: NotasBimestrais): FechamentoBoletim {
 
   let situacao: SituacaoBoletim = "Cursando";
   if (media_final !== null) {
-    situacao = media_final >= 7 ? "Aprovado" : media_final >= 5 ? "Recuperação" : "Reprovado";
+    situacao = media_final >= medias.aprovacao ? "Aprovado" : media_final >= medias.recuperacao ? "Recuperação" : "Reprovado";
   }
 
   return { media_1sem, media_2sem, resultado_1sem, resultado_2sem, media_final, situacao };

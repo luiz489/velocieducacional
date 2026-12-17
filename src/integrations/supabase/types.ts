@@ -3668,6 +3668,8 @@ export type Database = {
           id: string
           inep: string | null
           logo_url: string | null
+          media_aprovacao: number
+          media_recuperacao: number
           modelo_avaliacao: string
           nome: string
           numero_empresa: number | null
@@ -3712,6 +3714,8 @@ export type Database = {
           id?: string
           inep?: string | null
           logo_url?: string | null
+          media_aprovacao?: number
+          media_recuperacao?: number
           modelo_avaliacao?: string
           nome: string
           numero_empresa?: number | null
@@ -3755,6 +3759,8 @@ export type Database = {
           id?: string
           inep?: string | null
           logo_url?: string | null
+          media_aprovacao?: number
+          media_recuperacao?: number
           modelo_avaliacao?: string
           nome?: string
           numero_empresa?: number | null

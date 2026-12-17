@@ -893,7 +893,7 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("escolas")
-        .select("id, nome, razao_social, modelo_avaliacao, logo_url, cnpj, cidade, uf, endereco, cep, telefone, email, campos_matricula_visiveis, dia_faturamento_automatico, carteirinha_qr_url, carteirinha_validade_meses, assinatura_padrao_path, assinatura_padrao_cargo, cie, inep, historico_linha1, historico_linha2, historico_orgao_regional, historico_ato_legal, historico_observacoes, historico_diretor_nome, historico_diretor_rg, historico_secretario_nome, historico_secretario_rg")
+        .select("id, nome, razao_social, modelo_avaliacao, media_aprovacao, media_recuperacao, logo_url, cnpj, cidade, uf, endereco, cep, telefone, email, campos_matricula_visiveis, dia_faturamento_automatico, carteirinha_qr_url, carteirinha_validade_meses, assinatura_padrao_path, assinatura_padrao_cargo, cie, inep, historico_linha1, historico_linha2, historico_orgao_regional, historico_ato_legal, historico_observacoes, historico_diretor_nome, historico_diretor_rg, historico_secretario_nome, historico_secretario_rg")
         .eq("id", escolaId!)
         .single();
       if (error) throw error;
@@ -926,6 +926,9 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
   const [historicoSecretarioRg, setHistoricoSecretarioRg] = useState("");
   const [salvandoHistorico, setSalvandoHistorico] = useState(false);
   const [novoComponenteDiversificado, setNovoComponenteDiversificado] = useState("");
+  const [mediaAprovacao, setMediaAprovacao] = useState("7");
+  const [mediaRecuperacao, setMediaRecuperacao] = useState("5");
+  const [salvandoMedias, setSalvandoMedias] = useState(false);
 
   useEffect(() => {
     if (escola) {
@@ -945,8 +948,33 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
       setHistoricoDiretorRg((escola as any).historico_diretor_rg ?? "");
       setHistoricoSecretarioNome((escola as any).historico_secretario_nome ?? "");
       setHistoricoSecretarioRg((escola as any).historico_secretario_rg ?? "");
+      setMediaAprovacao(String((escola as any).media_aprovacao ?? 7));
+      setMediaRecuperacao(String((escola as any).media_recuperacao ?? 5));
     }
   }, [escola]);
+
+  const salvarMedias = async () => {
+    if (!escolaId) return;
+    const aprovacao = Number(mediaAprovacao.replace(",", "."));
+    const recuperacao = Number(mediaRecuperacao.replace(",", "."));
+    if (!Number.isFinite(aprovacao) || aprovacao < 0 || aprovacao > 10 || !Number.isFinite(recuperacao) || recuperacao < 0 || recuperacao > 10) {
+      toast.error("As médias devem ser números de 0 a 10.");
+      return;
+    }
+    if (recuperacao > aprovacao) {
+      toast.error("A média de recuperação não pode ser maior que a de aprovação.");
+      return;
+    }
+    setSalvandoMedias(true);
+    const { error } = await supabase
+      .from("escolas")
+      .update({ media_aprovacao: aprovacao, media_recuperacao: recuperacao })
+      .eq("id", escolaId);
+    setSalvandoMedias(false);
+    if (error) { toast.error("Erro ao salvar: " + error.message); return; }
+    toast.success("Médias de aprovação e recuperação salvas.");
+    qc.invalidateQueries({ queryKey: ["escola-parametros", escolaId] });
+  };
 
   const salvarCarteirinhaQr = async () => {
     if (!escolaId) return;
@@ -1312,6 +1340,37 @@ function ParametrosTab({ escolaId }: { escolaId: string | null }) {
               4 bimestres + recuperação por semestre: (B1+B2+Rec)/2 e (B3+B4+Rec)/2.
             </p>
           </button>
+
+          <div className="pt-2 border-t space-y-3">
+            <div>
+              <p className="text-sm font-medium">Critérios de aprovação</p>
+              <p className="text-xs text-muted-foreground">
+                Com base na média final, usados no fechamento do boletim (tela Notas).
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="media-aprovacao">Média de aprovação</Label>
+                <Input
+                  id="media-aprovacao" className="mt-1" inputMode="decimal"
+                  value={mediaAprovacao} onChange={(e) => setMediaAprovacao(e.target.value)}
+                />
+              </div>
+              <div>
+                <Label htmlFor="media-recuperacao">Média de recuperação</Label>
+                <Input
+                  id="media-recuperacao" className="mt-1" inputMode="decimal"
+                  value={mediaRecuperacao} onChange={(e) => setMediaRecuperacao(e.target.value)}
+                />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Abaixo da média de recuperação, o aluno fica Reprovado. Entre as duas, fica em Recuperação. Na média de aprovação ou acima, Aprovado.
+            </p>
+            <Button size="sm" onClick={salvarMedias} disabled={salvandoMedias}>
+              {salvandoMedias ? "Salvando..." : "Salvar médias"}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
