@@ -91,7 +91,7 @@ export default function Etiquetas() {
               <Label>Turma</Label>
               <Select value={turmaId} onValueChange={setTurmaId}>
                 <SelectTrigger className="mt-1"><SelectValue placeholder="Selecione a turma" /></SelectTrigger>
-                <SelectContent>
+                <SelectContent position="item-aligned">
                   {turmas?.map((t) => (
                     <SelectItem key={t.id} value={t.id}>{t.nome} ({t.ano_letivo})</SelectItem>
                   ))}
