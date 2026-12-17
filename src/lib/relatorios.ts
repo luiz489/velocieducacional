@@ -643,6 +643,7 @@ interface HistoricoEscolarAno {
 interface HistoricoEscolarDados {
   escola: {
     nome: string;
+    cnpj: string;
     cie: string;
     inep: string;
     linha1: string;
@@ -691,9 +692,9 @@ interface HistoricoEscolarDados {
 }
 
 const HISTORICO_SERIES = ["1º Ano", "2º Ano", "3º Ano", "4º Ano", "5º Ano", "6º Ano", "7º Ano", "8º Ano", "9º Ano"];
-const HISTORICO_BORDA: [number, number, number] = [160, 165, 172];
-const HISTORICO_FAIXA: [number, number, number] = [240, 244, 248];
-const HISTORICO_NAVY: [number, number, number] = [26, 54, 93];
+const HISTORICO_BORDA: [number, number, number] = [0, 0, 0];
+const HISTORICO_FAIXA: [number, number, number] = [255, 255, 255];
+const HISTORICO_NAVY: [number, number, number] = [0, 0, 0];
 
 /** Extrai o número inicial de uma série/ano (ex: "6º Ano" -> índice 5) para posicionar a coluna certa
  * na grade de 1º a 9º Ano, independente de como a escola escreveu a série daquele ano letivo. */
@@ -704,27 +705,36 @@ function indiceSerieHistorico(serie: string): number {
   return n >= 1 && n <= 9 ? n - 1 : -1;
 }
 
-/** Agrupa as disciplinas por área de conhecimento na ordem em que aparecem no catálogo real da
- * escola (tela Disciplinas), e acrescenta no fim qualquer disciplina usada em algum ano letivo /
- * boletim que não esteja mais no catálogo atual (ex.: disciplina desativada ou removida depois) -
- * sem isso, notas já lançadas sumiriam do documento. */
-function agruparDisciplinasPorArea(
+const AREA_DIVERSIFICADA_HISTORICO = "Parte Diversificada";
+
+/** Agrupa as disciplinas em Base Nacional Comum x Parte Diversificada (não mais por área de
+ * conhecimento individual) - só entra em "Parte Diversificada" quem está marcado assim no cadastro
+ * de Disciplinas; todo o resto cai em Base Nacional Comum, igual ao modelo oficial que as escolas
+ * conhecem. Acrescenta no fim qualquer disciplina usada em algum ano letivo / boletim que não esteja
+ * mais no catálogo atual (ex.: disciplina desativada ou removida depois) - sem isso, notas já
+ * lançadas sumiriam do documento. */
+function agruparDisciplinasBncDiversificada(
   catalogo: { nome: string; area_conhecimento: string }[],
   anos: HistoricoEscolarAno[],
   boletim?: { notas: { disciplina: string }[] },
 ): { area: string; componentes: string[] }[] {
   const gruposMap = new Map<string, string[]>();
   const conhecidas = new Set<string>();
+  const bucket = (area: string) => (area === AREA_DIVERSIFICADA_HISTORICO ? "PARTE DIVERSIFICADA" : "BASE NACIONAL COMUM");
   const adicionar = (nome: string, area: string) => {
     if (conhecidas.has(nome)) return;
     conhecidas.add(nome);
-    if (!gruposMap.has(area)) gruposMap.set(area, []);
-    gruposMap.get(area)!.push(nome);
+    const b = bucket(area);
+    if (!gruposMap.has(b)) gruposMap.set(b, []);
+    gruposMap.get(b)!.push(nome);
   };
-  for (const d of catalogo) adicionar(d.nome, d.area_conhecimento || "Componentes Curriculares");
-  for (const ano of anos) for (const n of ano.notas) adicionar(n.disciplina, n.area_conhecimento || "Outras");
-  if (boletim) for (const n of boletim.notas) adicionar(n.disciplina, "Outras");
-  return [...gruposMap.entries()].map(([area, componentes]) => ({ area, componentes }));
+  for (const d of catalogo) adicionar(d.nome, d.area_conhecimento);
+  for (const ano of anos) for (const n of ano.notas) adicionar(n.disciplina, n.area_conhecimento);
+  if (boletim) for (const n of boletim.notas) adicionar(n.disciplina, "");
+  // Base Nacional Comum sempre antes de Parte Diversificada, independente da ordem de cadastro.
+  return ["BASE NACIONAL COMUM", "PARTE DIVERSIFICADA"]
+    .filter((a) => gruposMap.has(a))
+    .map((area) => ({ area, componentes: gruposMap.get(area)! }));
 }
 
 /** Barra de título de uma seção numerada do Histórico Escolar (fundo cinza-azulado, texto navy em
@@ -788,17 +798,19 @@ function addCabecalhoHistoricoEscolar(doc: jsPDF, d: HistoricoEscolarDados): num
     doc.addImage(escola.logoDataUrl, escola.logoFormato || "PNG", 17, yCaixaInicio + 1.5, larguraLogo, alturaLogo);
   }
 
-  const yTitulo = yCaixaFim + 3;
+  const yTitulo = yCaixaFim + 2;
   doc.setFillColor(...HISTORICO_FAIXA);
-  doc.rect(14, yTitulo, pageWidth - 28, 7, "F");
-  doc.rect(14, yTitulo, pageWidth - 28, 7);
+  doc.rect(14, yTitulo, pageWidth - 28, 9, "F");
+  doc.rect(14, yTitulo, pageWidth - 28, 9);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(...HISTORICO_NAVY);
-  doc.text("HISTÓRICO ESCOLAR", pageWidth / 2, yTitulo + 4.8, { align: "center" });
+  doc.text("HISTÓRICO ESCOLAR", pageWidth / 2, yTitulo + 4, { align: "center" });
+  doc.setFontSize(8);
+  doc.text(escola.nome.toUpperCase(), pageWidth / 2, yTitulo + 7.5, { align: "center" });
   doc.setTextColor(0, 0, 0);
 
-  return yTitulo + 7 + 3;
+  return yTitulo + 9 + 2;
 }
 
 /** Gera o Histórico Escolar (Ensino Fundamental), modelo genérico usado por qualquer escola, nas
@@ -877,7 +889,7 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     return encontrada?.nota?.trim() || "-";
   };
 
-  const grupos = agruparDisciplinasPorArea(d.disciplinas, d.anos, d.boletim);
+  const grupos = agruparDisciplinasBncDiversificada(d.disciplinas, d.anos, d.boletim);
 
   // A quantidade de disciplinas agora vem do cadastro da escola, não de uma lista fixa pequena -
   // uma escola com catálogo grande (ou com o boletim por bimestre também presente, que repete a
@@ -889,19 +901,37 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
   const fonteTabelaDisciplina = linhasTabelasDisciplina > 36 ? 4.3 : linhasTabelasDisciplina > 24 ? 5 : linhasTabelasDisciplina > 14 ? 5.5 : 6;
   const paddingTabelaDisciplina = linhasTabelasDisciplina > 36 ? 0.1 : linhasTabelasDisciplina > 24 ? 0.2 : linhasTabelasDisciplina > 14 ? 0.35 : 0.5;
 
+  // A coluna "Área" vira uma faixa estreita com o rótulo (BASE NACIONAL COMUM / PARTE
+  // DIVERSIFICADA) escrito na vertical, igual ao modelo da escola - autoTable não gira texto
+  // sozinho, então o conteúdo da célula fica vazio e o rótulo é desenhado por cima em didDrawCell,
+  // usando esse mapa pra saber qual rótulo cai em qual linha onde o rowSpan começa.
+  const areaPorLinha = new Map<number, string>();
   const corpoComponentes: (string | { content: string; rowSpan?: number; colSpan?: number })[][] = [];
   for (const g of grupos) {
     g.componentes.forEach((componente, idx) => {
       const linha: (string | { content: string; rowSpan?: number; colSpan?: number })[] = [];
-      if (idx === 0) linha.push({ content: g.area, rowSpan: g.componentes.length });
+      if (idx === 0) {
+        areaPorLinha.set(corpoComponentes.length, g.area);
+        linha.push({ content: "", rowSpan: g.componentes.length });
+      }
       linha.push(componente, ...colunaPorIndice.map((ano) => notaDe(ano, componente)));
       corpoComponentes.push(linha);
     });
   }
 
+  // Média geral do ano em curso (todas as notas numéricas lançadas na grade), igual ao "OBS. Média"
+  // que a escola está acostumada a ver no rodapé da tabela de componentes.
+  const todasAsNotas = corpoComponentes
+    .flatMap((linha) => linha.slice(-9))
+    .map((v) => (typeof v === "string" ? parseFloat(v.replace(",", ".")) : NaN))
+    .filter((n) => !isNaN(n));
+  const mediaGeralHistorico = todasAsNotas.length
+    ? (todasAsNotas.reduce((s, n) => s + n, 0) / todasAsNotas.length).toFixed(1).replace(".", ",")
+    : null;
+
   const colStylesComponentes: Record<number, { halign: "left" | "center"; cellWidth?: number }> = {
-    0: { halign: "left", cellWidth: 24 },
-    1: { halign: "left", cellWidth: 24 },
+    0: { halign: "center", cellWidth: 8 },
+    1: { halign: "left", cellWidth: 40 },
   };
   for (let i = 2; i < 11; i++) colStylesComponentes[i] = { halign: "center" };
 
@@ -910,7 +940,7 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     margin: { left: 14, right: 14 },
     head: [
       [
-        { content: "Área de Conhecimento", rowSpan: 2 },
+        { content: "", rowSpan: 2 },
         { content: "Componente Curricular", rowSpan: 2 },
         { content: "Anos Iniciais", colSpan: 5 },
         { content: "Anos Finais", colSpan: 4 },
@@ -928,12 +958,32 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     theme: "grid",
     styles: { fontSize: fonteTabelaDisciplina, cellPadding: paddingTabelaDisciplina, font: "helvetica", halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2, overflow: "hidden" },
     columnStyles: colStylesComponentes,
-    headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", fontSize: fonteTabelaDisciplina - 0.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
+    headStyles: { fillColor: [255, 255, 255], textColor: [0, 0, 0], fontStyle: "bold", fontSize: fonteTabelaDisciplina - 0.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
     didParseCell: (data) => {
       if (data.section === "body" && data.row.index >= corpoComponentes.length) data.cell.styles.fontStyle = "bold";
     },
+    didDrawCell: (data) => {
+      if (data.section !== "body" || data.column.index !== 0) return;
+      const area = areaPorLinha.get(data.row.index);
+      if (!area) return;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(5.5);
+      doc.setTextColor(0, 0, 0);
+      doc.text(area, data.cell.x + data.cell.width / 2 + 1.5, data.cell.y + data.cell.height / 2, {
+        angle: 90,
+        align: "center",
+      });
+    },
   });
-  y = (doc as any).lastAutoTable.finalY + 2.5;
+  y = (doc as any).lastAutoTable.finalY + 1.5;
+  if (mediaGeralHistorico) {
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.5);
+    doc.text(`OBS. Média ${mediaGeralHistorico}`, 14, y + 2);
+    y += 3.5;
+  } else {
+    y += 1;
+  }
 
   // ---------- Seção 3: Estudos Realizados ----------
   const anosOrdenados = [...d.anos].sort((a, b) => a.ano_letivo - b.ano_letivo);
@@ -945,7 +995,7 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     body: anosOrdenados.map((a) => [a.serie, String(a.ano_letivo), a.estabelecimento, a.municipio || "—", a.uf || "—"]),
     theme: "grid",
     styles: { fontSize: 6.5, cellPadding: 1, font: "helvetica", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
-    headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", fontSize: 6.5, lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
+    headStyles: { fillColor: [255, 255, 255], textColor: [0, 0, 0], fontStyle: "bold", fontSize: 6.5, lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
   });
   y = (doc as any).lastAutoTable.finalY + 2.5;
 
@@ -979,14 +1029,14 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
       theme: "grid",
       styles: { fontSize: fonteTabelaDisciplina, cellPadding: paddingTabelaDisciplina, font: "helvetica", halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
       columnStyles: { 0: { halign: "left", cellWidth: 55 } },
-      headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", fontSize: fonteTabelaDisciplina - 0.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
+      headStyles: { fillColor: [255, 255, 255], textColor: [0, 0, 0], fontStyle: "bold", fontSize: fonteTabelaDisciplina - 0.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
     });
     y = (doc as any).lastAutoTable.finalY + 1.5;
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(6.5);
     doc.text(`Dias Letivos: ${b.dias_letivos || "—"}     Faltas: ${b.faltas || "—"}`, 14, y + 2.5);
-    y += 5;
+    y += 3.5;
   }
 
   if (d.escola.observacoes) {
@@ -1000,13 +1050,33 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     ? `Certificamos que ${d.aluno.nome}, RA ${d.aluno.ra || "—"}, concluiu o Ensino Fundamental no ano letivo de ${d.ano_referencia}, estando apto(a) ao prosseguimento de estudos no ${d.serie_seguinte}.`
     : `Certificamos que ${d.aluno.nome}, RA ${d.aluno.ra || "—"}, está apto(a) ao prosseguimento dos estudos no ${d.serie_seguinte}, no ano letivo de ${d.ano_referencia + 1}.`;
   y = addCaixaTexto(doc, declaracao, y, 8);
-  y += 4;
+  y += 3;
 
   if (d.codigo_autenticacao) {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(6.5);
     doc.text(`Código de Autenticação Eletrônica: ${d.codigo_autenticacao}`, 14, y);
-    y += 5;
+    y += 4;
+  }
+
+  // Caixa pontilhada com CNPJ/nome/endereço da escola, do lado esquerdo, na mesma altura da
+  // cidade/data de emissão à direita - identifica quem emitiu o documento.
+  if (d.escola.cnpj || d.escola.endereco) {
+    const boxWidth = 75;
+    const boxHeight = 13;
+    doc.setLineDashPattern([1, 1], 0);
+    doc.setDrawColor(0, 0, 0);
+    doc.rect(14, y - 3, boxWidth, boxHeight);
+    doc.setLineDashPattern([], 0);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6);
+    let cy = y;
+    if (d.escola.cnpj) { doc.text(d.escola.cnpj, 17, cy); cy += 2.5; }
+    doc.setFont("helvetica", "bold");
+    doc.text(d.escola.nome.toUpperCase(), 17, cy, { maxWidth: boxWidth - 6 });
+    cy += 4.5;
+    doc.setFont("helvetica", "normal");
+    if (d.escola.endereco) doc.text(d.escola.endereco, 17, cy, { maxWidth: boxWidth - 6 });
   }
 
   doc.setFontSize(8);

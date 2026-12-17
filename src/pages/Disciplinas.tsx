@@ -26,7 +26,7 @@ type Disciplina = {
 };
 
 const AREAS_CONHECIMENTO = [
-  "Linguagens", "Matemática", "Ciências da Natureza", "Ciências Humanas", "Ensino Religioso",
+  "Linguagens", "Matemática", "Ciências da Natureza", "Ciências Humanas", "Ensino Religioso", "Parte Diversificada",
 ];
 
 export default function Disciplinas() {

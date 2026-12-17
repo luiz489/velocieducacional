@@ -139,7 +139,7 @@ export default function HistoricoEscolar() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("escolas")
-        .select("nome, endereco, bairro, cidade, uf, cep, telefone, cie, inep, historico_linha1, historico_linha2, historico_orgao_regional, historico_ato_legal, historico_observacoes, historico_diretor_nome, historico_diretor_rg, logo_url")
+        .select("nome, cnpj, endereco, bairro, cidade, uf, cep, telefone, cie, inep, historico_linha1, historico_linha2, historico_orgao_regional, historico_ato_legal, historico_observacoes, historico_diretor_nome, historico_diretor_rg, logo_url")
         .eq("id", escolaAtivaId!)
         .single();
       if (error) throw error;
@@ -402,6 +402,7 @@ export default function HistoricoEscolar() {
     gerarHistoricoEscolarPDF({
       escola: {
         nome: escola.nome ?? "",
+        cnpj: escola.cnpj ?? "",
         cie: escola.cie ?? "",
         inep: escola.inep ?? "",
         linha1: escola.historico_linha1 ?? "",
