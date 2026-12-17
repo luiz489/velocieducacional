@@ -14,6 +14,31 @@ export type Database = {
   }
   public: {
     Tables: {
+      _scan_boletos_manual_ids_v2: {
+        Row: {
+          ate_seq: number | null
+          criado_em: string | null
+          de_seq: number | null
+          escola_codigo: string | null
+          request_id: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          ate_seq?: number | null
+          criado_em?: string | null
+          de_seq?: number | null
+          escola_codigo?: string | null
+          request_id?: number | null
+        }
+        Update: {
+          ate_seq?: number | null
+          criado_em?: string | null
+          de_seq?: number | null
+          escola_codigo?: string | null
+          request_id?: number | null
+        }
+        Relationships: []
+      }
       aluno_autorizados_retirada: {
         Row: {
           aluno_id: string
@@ -5011,14 +5036,19 @@ export type Database = {
           ano_letivo: number
           carga_horaria_total: string | null
           created_at: string
+          dias_letivos: string | null
           escola_id: string
           estabelecimento: string
+          faltas: string | null
           frequencia_percentual: string | null
           id: string
           matricula_id: string | null
           municipio: string | null
+          numero_chamada: string | null
           resultado_final: string | null
           serie: string
+          turma_nome: string | null
+          turno: string | null
           uf: string | null
           updated_at: string
         }
@@ -5028,14 +5058,19 @@ export type Database = {
           ano_letivo: number
           carga_horaria_total?: string | null
           created_at?: string
+          dias_letivos?: string | null
           escola_id: string
           estabelecimento: string
+          faltas?: string | null
           frequencia_percentual?: string | null
           id?: string
           matricula_id?: string | null
           municipio?: string | null
+          numero_chamada?: string | null
           resultado_final?: string | null
           serie: string
+          turma_nome?: string | null
+          turno?: string | null
           uf?: string | null
           updated_at?: string
         }
@@ -5044,14 +5079,19 @@ export type Database = {
           ano_letivo?: number
           carga_horaria_total?: string | null
           created_at?: string
+          dias_letivos?: string | null
           escola_id?: string
           estabelecimento?: string
+          faltas?: string | null
           frequencia_percentual?: string | null
           id?: string
           matricula_id?: string | null
           municipio?: string | null
+          numero_chamada?: string | null
           resultado_final?: string | null
           serie?: string
+          turma_nome?: string | null
+          turno?: string | null
           uf?: string | null
           updated_at?: string
         }
@@ -5156,6 +5196,42 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "historico_escolar_notas_historico_ano_id_fkey"
+            columns: ["historico_ano_id"]
+            isOneToOne: false
+            referencedRelation: "historico_escolar_anos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      historico_escolar_notas_bimestrais: {
+        Row: {
+          bimestre: number
+          created_at: string
+          disciplina: string
+          historico_ano_id: string
+          id: string
+          nota: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          bimestre: number
+          created_at?: string
+          disciplina: string
+          historico_ano_id: string
+          id?: string
+          nota?: string | null
+        }
+        Update: {
+          bimestre?: number
+          created_at?: string
+          disciplina?: string
+          historico_ano_id?: string
+          id?: string
+          nota?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "historico_escolar_notas_bimestrais_historico_ano_id_fkey"
             columns: ["historico_ano_id"]
             isOneToOne: false
             referencedRelation: "historico_escolar_anos"
@@ -7802,6 +7878,40 @@ export type Database = {
             referencedColumns: ["escola_id"]
           },
         ]
+      }
+      suporte_unificado_usuarios: {
+        Row: {
+          ativo: boolean
+          created_at: string
+          email: string
+          id: string
+          nome: string
+          pode_gerenciar: boolean
+          ve_educacional: boolean
+          ve_tenis: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          ativo?: boolean
+          created_at?: string
+          email: string
+          id: string
+          nome: string
+          pode_gerenciar?: boolean
+          ve_educacional?: boolean
+          ve_tenis?: boolean
+        }
+        Update: {
+          ativo?: boolean
+          created_at?: string
+          email?: string
+          id?: string
+          nome?: string
+          pode_gerenciar?: boolean
+          ve_educacional?: boolean
+          ve_tenis?: boolean
+        }
+        Relationships: []
       }
       turmas: {
         Row: {

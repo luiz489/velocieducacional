@@ -625,6 +625,15 @@ interface HistoricoEscolarDados {
   cidade_emissao: string;
   data_emissao: string;
   codigo_autenticacao: string;
+  /** Rendimento por bimestre - só existe pro ano letivo em curso, nunca pros anos já fechados. */
+  boletim?: {
+    turno: string;
+    turma_nome: string;
+    numero_chamada: string;
+    dias_letivos: string;
+    faltas: string;
+    notas: { disciplina: string; bimestre: number; nota: string }[];
+  };
 }
 
 const HISTORICO_SERIES = ["1º Ano", "2º Ano", "3º Ano", "4º Ano", "5º Ano", "6º Ano", "7º Ano", "8º Ano", "9º Ano"];
@@ -862,6 +871,44 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", fontSize: 6.5, lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
   });
   y = (doc as any).lastAutoTable.finalY + 2.5;
+
+  // ---------- Seção 3b: Rendimento Escolar por bimestre (só o ano letivo em curso) ----------
+  if (d.boletim) {
+    const b = d.boletim;
+    y = addFaixaSecaoHistorico(doc, `RENDIMENTO ESCOLAR NO ANO LETIVO DE ${d.ano_referencia}`, y);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    const cabecalhoBoletim = [
+      `Turno: ${b.turno || "—"}`,
+      `Ensino Fundamental, Ano: ${d.ano_referencia}`,
+      `Turma: ${b.turma_nome || "—"}`,
+      `Nº Chamada: ${b.numero_chamada || "—"}`,
+    ].join("     ");
+    doc.text(cabecalhoBoletim, 14, y + 3.5);
+    y += 6;
+
+    const disciplinasBoletim = [...new Set(b.notas.map((n) => n.disciplina))];
+    const notaBoletimDe = (disciplina: string, bimestre: number) =>
+      b.notas.find((n) => n.disciplina === disciplina && n.bimestre === bimestre)?.nota?.trim() || "-";
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: 14, right: 14 },
+      head: [["Componente Curricular", "1º Bim.", "2º Bim.", "3º Bim.", "4º Bim."]],
+      body: disciplinasBoletim.map((disc) => [disc, ...[1, 2, 3, 4].map((bim) => notaBoletimDe(disc, bim))]),
+      theme: "grid",
+      styles: { fontSize: 6.5, cellPadding: 1, font: "helvetica", halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
+      columnStyles: { 0: { halign: "left", cellWidth: 55 } },
+      headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", fontSize: 6.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
+    });
+    y = (doc as any).lastAutoTable.finalY + 2;
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    doc.text(`Dias Letivos: ${b.dias_letivos || "—"}     Faltas: ${b.faltas || "—"}`, 14, y + 3);
+    y += 6.5;
+  }
 
   if (d.escola.observacoes) {
     y = addFaixaSecaoHistorico(doc, "4. OBSERVAÇÕES E FUNDAMENTAÇÃO LEGAL", y);

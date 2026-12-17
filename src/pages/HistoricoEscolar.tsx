@@ -34,6 +34,7 @@ const AREAS_BNC = [
 const AREA_DIVERSIFICADA = "Parte Diversificada / Inova Educação";
 
 type Nota = { disciplina: string; area_conhecimento: string; nota: string };
+type NotaBimestral = { disciplina: string; bimestre: number; nota: string };
 
 type AnoForm = {
   id: string | null;
@@ -46,12 +47,24 @@ type AnoForm = {
   frequencia_percentual: string;
   resultado_final: string;
   notas: Nota[];
+  // Boletim por bimestre - só é preenchido pro ano letivo em curso, nunca pros anos já fechados.
+  turno: string;
+  turma_nome: string;
+  numero_chamada: string;
+  dias_letivos: string;
+  faltas: string;
+  notasBimestrais: NotaBimestral[];
 };
 
 function notasPadrao(componentesDiversificados: string[]): Nota[] {
   const bnc = AREAS_BNC.flatMap((g) => g.componentes.map((disciplina) => ({ disciplina, area_conhecimento: g.area, nota: "" })));
   const diversificada = componentesDiversificados.map((disciplina) => ({ disciplina, area_conhecimento: AREA_DIVERSIFICADA, nota: "" }));
   return [...bnc, ...diversificada];
+}
+
+function notasBimestraisPadrao(componentesDiversificados: string[]): NotaBimestral[] {
+  const disciplinas = [...AREAS_BNC.flatMap((g) => g.componentes), ...componentesDiversificados];
+  return disciplinas.flatMap((disciplina) => [1, 2, 3, 4].map((bimestre) => ({ disciplina, bimestre, nota: "" })));
 }
 
 function anoFormVazio(defaults: { estabelecimento: string; municipio: string; uf: string; componentesDiversificados: string[] }): AnoForm {
@@ -66,6 +79,12 @@ function anoFormVazio(defaults: { estabelecimento: string; municipio: string; uf
     frequencia_percentual: "",
     resultado_final: "",
     notas: notasPadrao(defaults.componentesDiversificados),
+    turno: "",
+    turma_nome: "",
+    numero_chamada: "",
+    dias_letivos: "",
+    faltas: "",
+    notasBimestrais: notasBimestraisPadrao(defaults.componentesDiversificados),
   };
 }
 
@@ -149,7 +168,7 @@ export default function HistoricoEscolar() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("historico_escolar_anos")
-        .select("id, ano_letivo, serie, estabelecimento, municipio, uf, carga_horaria_total, frequencia_percentual, resultado_final, historico_escolar_notas ( disciplina, area_conhecimento, nota, ordem )")
+        .select("id, ano_letivo, serie, estabelecimento, municipio, uf, carga_horaria_total, frequencia_percentual, resultado_final, turno, turma_nome, numero_chamada, dias_letivos, faltas, historico_escolar_notas ( disciplina, area_conhecimento, nota, ordem ), historico_escolar_notas_bimestrais ( disciplina, bimestre, nota )")
         .eq("aluno_id", alunoId)
         .order("ano_letivo");
       if (error) throw error;
@@ -184,6 +203,8 @@ export default function HistoricoEscolar() {
 
   const abrirEditarAno = (ano: NonNullable<typeof anosSalvos>[number]) => {
     const ordenadas = [...ano.historico_escolar_notas].sort((a, b) => a.ordem - b.ordem);
+    const padraoBimestrais = notasBimestraisPadrao(componentesDiversificados ?? []);
+    const bimestraisSalvas = ano.historico_escolar_notas_bimestrais ?? [];
     setAnoForm({
       id: ano.id,
       ano_letivo: String(ano.ano_letivo),
@@ -197,6 +218,15 @@ export default function HistoricoEscolar() {
       notas: ordenadas.length > 0
         ? ordenadas.map((n) => ({ disciplina: n.disciplina, area_conhecimento: n.area_conhecimento, nota: n.nota ?? "" }))
         : notasPadrao(componentesDiversificados ?? []),
+      turno: ano.turno ?? "",
+      turma_nome: ano.turma_nome ?? "",
+      numero_chamada: ano.numero_chamada ?? "",
+      dias_letivos: ano.dias_letivos ?? "",
+      faltas: ano.faltas ?? "",
+      notasBimestrais: padraoBimestrais.map((p) => {
+        const salva = bimestraisSalvas.find((b) => b.disciplina === p.disciplina && b.bimestre === p.bimestre);
+        return salva ? { ...p, nota: salva.nota ?? "" } : p;
+      }),
     });
     setAnoDialogOpen(true);
   };
@@ -228,6 +258,11 @@ export default function HistoricoEscolar() {
           carga_horaria_total: anoForm.carga_horaria_total.trim() || null,
           frequencia_percentual: anoForm.frequencia_percentual.trim() || null,
           resultado_final: anoForm.resultado_final.trim() || null,
+          turno: anoForm.turno.trim() || null,
+          turma_nome: anoForm.turma_nome.trim() || null,
+          numero_chamada: anoForm.numero_chamada.trim() || null,
+          dias_letivos: anoForm.dias_letivos.trim() || null,
+          faltas: anoForm.faltas.trim() || null,
         },
         { onConflict: "aluno_id,ano_letivo" },
       )
@@ -252,9 +287,22 @@ export default function HistoricoEscolar() {
           })),
         )
       : { error: null };
+
+    const { error: errDelBim } = await supabase.from("historico_escolar_notas_bimestrais").delete().eq("historico_ano_id", anoSalvo.id);
+    const bimestraisValidas = anoForm.notasBimestrais.filter((n) => n.nota.trim());
+    const { error: errNotasBim } = bimestraisValidas.length > 0
+      ? await supabase.from("historico_escolar_notas_bimestrais").insert(
+          bimestraisValidas.map((n) => ({
+            historico_ano_id: anoSalvo.id,
+            disciplina: n.disciplina,
+            bimestre: n.bimestre,
+            nota: n.nota.trim(),
+          })),
+        )
+      : { error: null };
     setSalvandoAno(false);
-    if (errDel || errNotas) {
-      toast.error("Erro ao salvar as notas: " + (errDel ?? errNotas)?.message);
+    if (errDel || errNotas || errDelBim || errNotasBim) {
+      toast.error("Erro ao salvar as notas: " + (errDel ?? errNotas ?? errDelBim ?? errNotasBim)?.message);
       return;
     }
     toast.success("Ano letivo salvo.");
@@ -279,6 +327,13 @@ export default function HistoricoEscolar() {
     const notas = [...anoForm.notas];
     notas[index] = { ...notas[index], [campo]: valor };
     setAnoForm({ ...anoForm, notas });
+  };
+
+  const atualizarNotaBimestral = (disciplina: string, bimestre: number, valor: string) => {
+    if (!anoForm) return;
+    const notasBimestrais = anoForm.notasBimestrais.map((n) =>
+      n.disciplina === disciplina && n.bimestre === bimestre ? { ...n, nota: valor } : n);
+    setAnoForm({ ...anoForm, notasBimestrais });
   };
 
   const gerarPdf = async () => {
@@ -330,6 +385,27 @@ export default function HistoricoEscolar() {
     }
     const componentesDiversificadosFinal = [...catalogo, ...avulsos];
 
+    // O boletim por bimestre só existe pro ano letivo em curso - o que bate com o "ano de referência"
+    // informado acima, não com todos os anos do histórico.
+    const anoReferenciaNum = Number(anoReferencia) || new Date().getFullYear();
+    const anoDoBoletim = anosSalvos.find((a) => a.ano_letivo === anoReferenciaNum);
+    const bimestraisDoAno = anoDoBoletim?.historico_escolar_notas_bimestrais ?? [];
+    const temBoletim = !!anoDoBoletim && (
+      bimestraisDoAno.some((n) => n.nota?.trim())
+      || !!anoDoBoletim.turno || !!anoDoBoletim.turma_nome || !!anoDoBoletim.numero_chamada
+      || !!anoDoBoletim.dias_letivos || !!anoDoBoletim.faltas
+    );
+    const anoAtualBoletim = temBoletim
+      ? {
+          turno: anoDoBoletim!.turno ?? "",
+          turma_nome: anoDoBoletim!.turma_nome ?? "",
+          numero_chamada: anoDoBoletim!.numero_chamada ?? "",
+          dias_letivos: anoDoBoletim!.dias_letivos ?? "",
+          faltas: anoDoBoletim!.faltas ?? "",
+          notas: bimestraisDoAno.map((n) => ({ disciplina: n.disciplina, bimestre: n.bimestre, nota: n.nota ?? "" })),
+        }
+      : undefined;
+
     gerarHistoricoEscolarPDF({
       escola: {
         nome: escola.nome ?? "",
@@ -379,6 +455,7 @@ export default function HistoricoEscolar() {
       cidade_emissao: cidadeEmissao.trim(),
       data_emissao: dataEmissao,
       codigo_autenticacao: codigoAutenticacao.trim(),
+      boletim: anoAtualBoletim,
     });
     setGerandoPdf(false);
   };
@@ -624,6 +701,65 @@ export default function HistoricoEscolar() {
                     <Plus className="h-4 w-4 mr-2" />Adicionar componente
                   </Button>
                 </div>
+              </div>
+
+              <div>
+                <Label>Boletim por bimestre</Label>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Preencha só se este for o ano letivo em curso - vai no documento como "Rendimento Escolar no Ano
+                  Letivo de {anoForm.ano_letivo || "—"}". Deixe em branco pros anos já fechados.
+                </p>
+                <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div>
+                    <Label htmlFor="turno">Turno</Label>
+                    <Input id="turno" className="mt-1" placeholder="Ex: Manhã" value={anoForm.turno} onChange={(e) => setAnoForm({ ...anoForm, turno: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label htmlFor="turma-nome">Turma</Label>
+                    <Input id="turma-nome" className="mt-1" value={anoForm.turma_nome} onChange={(e) => setAnoForm({ ...anoForm, turma_nome: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label htmlFor="numero-chamada">Nº Chamada</Label>
+                    <Input id="numero-chamada" className="mt-1" value={anoForm.numero_chamada} onChange={(e) => setAnoForm({ ...anoForm, numero_chamada: e.target.value })} />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <Label htmlFor="dias-letivos">Dias Letivos</Label>
+                      <Input id="dias-letivos" className="mt-1" value={anoForm.dias_letivos} onChange={(e) => setAnoForm({ ...anoForm, dias_letivos: e.target.value })} />
+                    </div>
+                    <div>
+                      <Label htmlFor="faltas">Faltas</Label>
+                      <Input id="faltas" className="mt-1" value={anoForm.faltas} onChange={(e) => setAnoForm({ ...anoForm, faltas: e.target.value })} />
+                    </div>
+                  </div>
+                </div>
+                <Table className="mt-3">
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Componente Curricular</TableHead>
+                      <TableHead className="text-center">1º Bim.</TableHead>
+                      <TableHead className="text-center">2º Bim.</TableHead>
+                      <TableHead className="text-center">3º Bim.</TableHead>
+                      <TableHead className="text-center">4º Bim.</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {[...new Set(anoForm.notasBimestrais.map((n) => n.disciplina))].map((disciplina) => (
+                      <TableRow key={disciplina}>
+                        <TableCell className="text-sm">{disciplina}</TableCell>
+                        {[1, 2, 3, 4].map((bimestre) => (
+                          <TableCell key={bimestre}>
+                            <Input
+                              className="w-16 mx-auto" placeholder="Nota"
+                              value={anoForm.notasBimestrais.find((n) => n.disciplina === disciplina && n.bimestre === bimestre)?.nota ?? ""}
+                              onChange={(e) => atualizarNotaBimestral(disciplina, bimestre, e.target.value)}
+                            />
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
             </div>
           )}
