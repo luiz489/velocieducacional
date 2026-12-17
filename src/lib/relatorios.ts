@@ -823,7 +823,7 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
   let y = addCabecalhoHistoricoEscolar(doc, d);
 
   // ---------- Seção 1: Identificação ----------
-  y = addFaixaSecaoHistorico(doc, "1. IDENTIFICAÇÃO DO(A) ALUNO(A)", y);
+  y = addFaixaSecaoHistorico(doc, "IDENTIFICAÇÃO DO(A) ALUNO(A)", y);
 
   type CampoIdent = { label: string; value: string; colSpan?: number };
   const linhasIdent: CampoIdent[][] = [
@@ -875,7 +875,7 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
   y = (doc as any).lastAutoTable.finalY + 2.5;
 
   // ---------- Seção 2: Componentes Curriculares ----------
-  y = addFaixaSecaoHistorico(doc, "2. COMPONENTES CURRICULARES E RENDIMENTO ESCOLAR", y);
+  y = addFaixaSecaoHistorico(doc, "COMPONENTES CURRICULARES E RENDIMENTO ESCOLAR", y);
 
   const colunaPorIndice: (HistoricoEscolarAno | undefined)[] = new Array(9).fill(undefined);
   for (const ano of d.anos) {
@@ -941,7 +941,7 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     head: [
       [
         { content: "", rowSpan: 2 },
-        { content: "Componente Curricular", rowSpan: 2 },
+        { content: "DISCIPLINAS", rowSpan: 2 },
         { content: "Anos Iniciais", colSpan: 5 },
         { content: "Anos Finais", colSpan: 4 },
       ],
@@ -960,16 +960,28 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     columnStyles: colStylesComponentes,
     headStyles: { fillColor: [255, 255, 255], textColor: [0, 0, 0], fontStyle: "bold", fontSize: fonteTabelaDisciplina - 0.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
     didParseCell: (data) => {
-      if (data.section === "body" && data.row.index >= corpoComponentes.length) data.cell.styles.fontStyle = "bold";
+      if (data.section === "body" && data.row.index >= corpoComponentes.length) {
+        data.cell.styles.fontStyle = "bold";
+        if (data.column.index === 0) data.cell.styles.halign = "left";
+      }
     },
     didDrawCell: (data) => {
       if (data.section !== "body" || data.column.index !== 0) return;
       const area = areaPorLinha.get(data.row.index);
       if (!area) return;
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(5.5);
       doc.setTextColor(0, 0, 0);
-      doc.text(area, data.cell.x + data.cell.width / 2 + 1.5, data.cell.y + data.cell.height / 2, {
+      // O rótulo vertical precisa caber dentro da altura da própria célula (que varia com quantas
+      // disciplinas tem em cada grupo) - reduz a fonte até o texto caber, pra nunca vazar pra fora
+      // da caixa, tipo quando "Parte Diversificada" tem só 1 ou 2 disciplinas.
+      const alturaDisponivel = data.cell.height - 2;
+      let fonteLabel = 5.5;
+      doc.setFontSize(fonteLabel);
+      while (doc.getTextWidth(area) > alturaDisponivel && fonteLabel > 3) {
+        fonteLabel -= 0.3;
+        doc.setFontSize(fonteLabel);
+      }
+      doc.text(area, data.cell.x + data.cell.width / 2 + 1, data.cell.y + data.cell.height / 2, {
         angle: 90,
         align: "center",
       });
@@ -987,7 +999,7 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
 
   // ---------- Seção 3: Estudos Realizados ----------
   const anosOrdenados = [...d.anos].sort((a, b) => a.ano_letivo - b.ano_letivo);
-  y = addFaixaSecaoHistorico(doc, "3. ESTUDOS REALIZADOS", y);
+  y = addFaixaSecaoHistorico(doc, "ESTUDOS REALIZADOS", y);
   autoTable(doc, {
     startY: y,
     margin: { left: 14, right: 14 },
@@ -1024,7 +1036,7 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     autoTable(doc, {
       startY: y,
       margin: { left: 14, right: 14 },
-      head: [["Componente Curricular", "1º Bim.", "2º Bim.", "3º Bim.", "4º Bim."]],
+      head: [["DISCIPLINAS", "1º Bim.", "2º Bim.", "3º Bim.", "4º Bim."]],
       body: disciplinasBoletim.map((disc) => [disc, ...[1, 2, 3, 4].map((bim) => notaBoletimDe(disc, bim))]),
       theme: "grid",
       styles: { fontSize: fonteTabelaDisciplina, cellPadding: paddingTabelaDisciplina, font: "helvetica", halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
@@ -1040,11 +1052,11 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
   }
 
   if (d.escola.observacoes) {
-    y = addFaixaSecaoHistorico(doc, "4. OBSERVAÇÕES E FUNDAMENTAÇÃO LEGAL", y);
+    y = addFaixaSecaoHistorico(doc, "OBSERVAÇÕES E FUNDAMENTAÇÃO LEGAL", y);
     y = addCaixaTexto(doc, d.escola.observacoes, y, 6.5) + 2.5;
   }
 
-  y = addFaixaSecaoHistorico(doc, d.tipo === "conclusao" ? "5. CERTIFICADO DE CONCLUSÃO" : "5. CERTIFICADO DE PROSSEGUIMENTO", y);
+  y = addFaixaSecaoHistorico(doc, d.tipo === "conclusao" ? "CERTIFICADO DE CONCLUSÃO" : "CERTIFICADO DE PROSSEGUIMENTO", y);
 
   const declaracao = d.tipo === "conclusao"
     ? `Certificamos que ${d.aluno.nome}, RA ${d.aluno.ra || "—"}, concluiu o Ensino Fundamental no ano letivo de ${d.ano_referencia}, estando apto(a) ao prosseguimento de estudos no ${d.serie_seguinte}.`
