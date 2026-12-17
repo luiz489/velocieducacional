@@ -36,6 +36,7 @@ import {
   ScrollText,
   HelpCircle,
   Bot,
+  Tags,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useEscolaAtiva } from "@/contexts/EscolaContext";
@@ -77,6 +78,7 @@ const menuGroups = [
       { title: "Matrículas", url: "/matriculas", icon: ClipboardList },
       { title: "(Re)matrícula", url: "/rematricula", icon: ClipboardEdit },
       { title: "Carteirinhas", url: "/carteirinhas", icon: IdCard },
+      { title: "Etiquetas", url: "/etiquetas", icon: Tags },
       { title: "Quem pode buscar", url: "/autorizados-buscar", icon: UserRoundCheck },
       { title: "Categorias/Segmentos", url: "/categorias", icon: Layers },
       { title: "Disciplinas", url: "/disciplinas", icon: BookOpen },

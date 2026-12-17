@@ -128,13 +128,16 @@
   }
 }
 
-/* Impressão da carteirinha: só o cartão, com as cores de fundo (faixa laranja) preservadas */
+/* Impressão da carteirinha (só o cartão) e das etiquetas de identificação (só a grade) - esconde
+ * tudo mais, incluindo os botões e filtros da tela (já marcados com print:hidden). */
 @media print {
   body * {
     visibility: hidden;
   }
   #carteirinha-print,
-  #carteirinha-print * {
+  #carteirinha-print *,
+  #etiquetas-print,
+  #etiquetas-print * {
     visibility: visible;
   }
   #carteirinha-print {
@@ -149,6 +152,12 @@
   #carteirinha-print * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+  #etiquetas-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
   }
   @page {
     margin: 12mm;

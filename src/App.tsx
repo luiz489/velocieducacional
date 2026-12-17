@@ -44,6 +44,7 @@ import Professores from "@/pages/Professores";
 import Calendario from "@/pages/Calendario";
 import Rematricula from "@/pages/Rematricula";
 import Carteirinhas from "@/pages/Carteirinhas";
+import Etiquetas from "@/pages/Etiquetas";
 import Documentos from "@/pages/Documentos";
 import GerarDocumento from "@/pages/GerarDocumento";
 import Assinaturas from "@/pages/Assinaturas";
@@ -147,6 +148,7 @@ function ProtectedRoutes() {
             <Route path="/calendario" element={<Calendario />} />
             <Route path="/rematricula" element={<Rematricula />} />
             <Route path="/carteirinhas" element={<Carteirinhas />} />
+            <Route path="/etiquetas" element={<Etiquetas />} />
             <Route path="/documentos" element={<Documentos />} />
             <Route path="/documentos/gerar" element={<GerarDocumento />} />
             <Route path="/assinaturas" element={<Assinaturas />} />
