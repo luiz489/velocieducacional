@@ -744,7 +744,7 @@ function addCabecalhoHistoricoEscolar(doc: jsPDF, d: HistoricoEscolarDados): num
   doc.setFont("helvetica", "bold");
   doc.setFontSize(10);
   doc.setTextColor(...HISTORICO_NAVY);
-  doc.text("HISTÓRICO ESCOLAR – ENSINO FUNDAMENTAL", pageWidth / 2, yTitulo + 4.8, { align: "center" });
+  doc.text("HISTÓRICO ESCOLAR", pageWidth / 2, yTitulo + 4.8, { align: "center" });
   doc.setTextColor(0, 0, 0);
 
   return yTitulo + 7 + 3;
@@ -828,6 +828,16 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
 
   const grupos = agruparDisciplinasPorArea(d.disciplinas, d.anos, d.boletim);
 
+  // A quantidade de disciplinas agora vem do cadastro da escola, não de uma lista fixa pequena -
+  // uma escola com catálogo grande (ou com o boletim por bimestre também presente, que repete a
+  // mesma lista numa segunda tabela) pode não caber no espaço que uma lista fixa sempre coube. Por
+  // isso a fonte das duas tabelas de disciplina diminui automaticamente conforme o total de linhas
+  // cresce, pra esse documento nunca precisar de uma segunda folha.
+  const totalDisciplinas = grupos.reduce((soma, g) => soma + g.componentes.length, 0);
+  const linhasTabelasDisciplina = totalDisciplinas + (d.boletim ? totalDisciplinas : 0);
+  const fonteTabelaDisciplina = linhasTabelasDisciplina > 36 ? 4.3 : linhasTabelasDisciplina > 24 ? 5 : linhasTabelasDisciplina > 14 ? 5.5 : 6;
+  const paddingTabelaDisciplina = linhasTabelasDisciplina > 36 ? 0.1 : linhasTabelasDisciplina > 24 ? 0.2 : linhasTabelasDisciplina > 14 ? 0.35 : 0.5;
+
   const corpoComponentes: (string | { content: string; rowSpan?: number; colSpan?: number })[][] = [];
   for (const g of grupos) {
     g.componentes.forEach((componente, idx) => {
@@ -863,9 +873,9 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
       [{ content: "Resultado Final", colSpan: 2 }, ...colunaPorIndice.map((a) => a?.resultado_final?.trim() || "-")],
     ],
     theme: "grid",
-    styles: { fontSize: 6, cellPadding: 0.8, font: "helvetica", halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2, overflow: "hidden" },
+    styles: { fontSize: fonteTabelaDisciplina, cellPadding: paddingTabelaDisciplina, font: "helvetica", halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2, overflow: "hidden" },
     columnStyles: colStylesComponentes,
-    headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", fontSize: 5.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
+    headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", fontSize: fonteTabelaDisciplina - 0.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
     didParseCell: (data) => {
       if (data.section === "body" && data.row.index >= corpoComponentes.length) data.cell.styles.fontStyle = "bold";
     },
@@ -899,8 +909,8 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
       `Turma: ${b.turma_nome || "—"}`,
       `Nº Chamada: ${b.numero_chamada || "—"}`,
     ].join("     ");
-    doc.text(cabecalhoBoletim, 14, y + 3.5);
-    y += 6;
+    doc.text(cabecalhoBoletim, 14, y + 3);
+    y += 4.5;
 
     // Mesmo catálogo da Seção 2 (já com os avulsos incluídos) - sempre mostra todas as disciplinas
     // da escola, com "-" onde não tem nota lançada, em vez de só as que têm bimestre preenchido.
@@ -914,16 +924,16 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
       head: [["Componente Curricular", "1º Bim.", "2º Bim.", "3º Bim.", "4º Bim."]],
       body: disciplinasBoletim.map((disc) => [disc, ...[1, 2, 3, 4].map((bim) => notaBoletimDe(disc, bim))]),
       theme: "grid",
-      styles: { fontSize: 6.5, cellPadding: 1, font: "helvetica", halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
+      styles: { fontSize: fonteTabelaDisciplina, cellPadding: paddingTabelaDisciplina, font: "helvetica", halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
       columnStyles: { 0: { halign: "left", cellWidth: 55 } },
-      headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", fontSize: 6.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
+      headStyles: { fillColor: HISTORICO_NAVY, textColor: 255, fontStyle: "bold", fontSize: fonteTabelaDisciplina - 0.5, halign: "center", lineColor: HISTORICO_BORDA, lineWidth: 0.2 },
     });
-    y = (doc as any).lastAutoTable.finalY + 2;
+    y = (doc as any).lastAutoTable.finalY + 1.5;
 
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(7);
-    doc.text(`Dias Letivos: ${b.dias_letivos || "—"}     Faltas: ${b.faltas || "—"}`, 14, y + 3);
-    y += 6.5;
+    doc.setFontSize(6.5);
+    doc.text(`Dias Letivos: ${b.dias_letivos || "—"}     Faltas: ${b.faltas || "—"}`, 14, y + 2.5);
+    y += 5;
   }
 
   if (d.escola.observacoes) {
