@@ -571,6 +571,7 @@ export function exportarListaAssinaturaPorTurmaPDF(turmas: TurmaAssinatura[]) {
 
 interface HistoricoEscolarNota {
   disciplina: string;
+  area_conhecimento: string;
   nota: string;
 }
 
@@ -617,7 +618,9 @@ interface HistoricoEscolarDados {
     nome_pai: string;
   };
   anos: HistoricoEscolarAno[];
-  componentesDiversificados: string[];
+  /** Catálogo real de disciplinas da escola (tela Disciplinas), já ordenado - substitui a antiga
+   * lista fixa da Base Nacional Comum e o catálogo à parte de Parte Diversificada. */
+  disciplinas: { nome: string; area_conhecimento: string }[];
   tipo: "conclusao" | "prosseguimento";
   serie_concluida_ou_atual: string;
   serie_seguinte: string;
@@ -650,14 +653,28 @@ function indiceSerieHistorico(serie: string): number {
   return n >= 1 && n <= 9 ? n - 1 : -1;
 }
 
-const AREAS_BNC_HISTORICO: { area: string; componentes: string[] }[] = [
-  { area: "Linguagens", componentes: ["Língua Portuguesa", "Arte", "Educação Física", "Língua Inglesa"] },
-  { area: "Matemática", componentes: ["Matemática"] },
-  { area: "Ciências da Natureza", componentes: ["Ciências"] },
-  { area: "Ciências Humanas", componentes: ["História", "Geografia"] },
-  { area: "Ensino Religioso", componentes: ["Ensino Religioso"] },
-];
-const AREA_DIVERSIFICADA_HISTORICO = "Parte Diversificada / Inova Educação";
+/** Agrupa as disciplinas por área de conhecimento na ordem em que aparecem no catálogo real da
+ * escola (tela Disciplinas), e acrescenta no fim qualquer disciplina usada em algum ano letivo /
+ * boletim que não esteja mais no catálogo atual (ex.: disciplina desativada ou removida depois) -
+ * sem isso, notas já lançadas sumiriam do documento. */
+function agruparDisciplinasPorArea(
+  catalogo: { nome: string; area_conhecimento: string }[],
+  anos: HistoricoEscolarAno[],
+  boletim?: { notas: { disciplina: string }[] },
+): { area: string; componentes: string[] }[] {
+  const gruposMap = new Map<string, string[]>();
+  const conhecidas = new Set<string>();
+  const adicionar = (nome: string, area: string) => {
+    if (conhecidas.has(nome)) return;
+    conhecidas.add(nome);
+    if (!gruposMap.has(area)) gruposMap.set(area, []);
+    gruposMap.get(area)!.push(nome);
+  };
+  for (const d of catalogo) adicionar(d.nome, d.area_conhecimento || "Componentes Curriculares");
+  for (const ano of anos) for (const n of ano.notas) adicionar(n.disciplina, n.area_conhecimento || "Outras");
+  if (boletim) for (const n of boletim.notas) adicionar(n.disciplina, "Outras");
+  return [...gruposMap.entries()].map(([area, componentes]) => ({ area, componentes }));
+}
 
 /** Barra de título de uma seção numerada do Histórico Escolar (fundo cinza-azulado, texto navy em
  * negrito), compacta pra tudo caber numa folha A4 só - este documento nunca pode paginar. */
@@ -809,10 +826,7 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     return encontrada?.nota?.trim() || "-";
   };
 
-  const grupos = [...AREAS_BNC_HISTORICO];
-  if (d.componentesDiversificados.length > 0) {
-    grupos.push({ area: "Parte Diversificada", componentes: d.componentesDiversificados });
-  }
+  const grupos = agruparDisciplinasPorArea(d.disciplinas, d.anos, d.boletim);
 
   const corpoComponentes: (string | { content: string; rowSpan?: number; colSpan?: number })[][] = [];
   for (const g of grupos) {
@@ -888,7 +902,9 @@ export function gerarHistoricoEscolarPDF(d: HistoricoEscolarDados) {
     doc.text(cabecalhoBoletim, 14, y + 3.5);
     y += 6;
 
-    const disciplinasBoletim = [...new Set(b.notas.map((n) => n.disciplina))];
+    // Mesmo catálogo da Seção 2 (já com os avulsos incluídos) - sempre mostra todas as disciplinas
+    // da escola, com "-" onde não tem nota lançada, em vez de só as que têm bimestre preenchido.
+    const disciplinasBoletim = grupos.flatMap((g) => g.componentes);
     const notaBoletimDe = (disciplina: string, bimestre: number) =>
       b.notas.find((n) => n.disciplina === disciplina && n.bimestre === bimestre)?.nota?.trim() || "-";
 

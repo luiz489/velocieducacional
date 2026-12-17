@@ -22,17 +22,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { FileDown, Pencil, Plus, Trash2 } from "lucide-react";
 
-// Mesma lista fixa da Base Nacional Comum usada em src/lib/relatorios.ts (gerarHistoricoEscolarPDF) -
-// só a Parte Diversificada / Inova Educação é configurável por escola.
-const AREAS_BNC = [
-  { area: "Linguagens", componentes: ["Língua Portuguesa", "Arte", "Educação Física", "Língua Inglesa"] },
-  { area: "Matemática", componentes: ["Matemática"] },
-  { area: "Ciências da Natureza", componentes: ["Ciências"] },
-  { area: "Ciências Humanas", componentes: ["História", "Geografia"] },
-  { area: "Ensino Religioso", componentes: ["Ensino Religioso"] },
-];
-const AREA_DIVERSIFICADA = "Parte Diversificada / Inova Educação";
-
+type DisciplinaCadastrada = { nome: string; area_conhecimento: string };
 type Nota = { disciplina: string; area_conhecimento: string; nota: string };
 type NotaBimestral = { disciplina: string; bimestre: number; nota: string };
 
@@ -56,18 +46,25 @@ type AnoForm = {
   notasBimestrais: NotaBimestral[];
 };
 
-function notasPadrao(componentesDiversificados: string[]): Nota[] {
-  const bnc = AREAS_BNC.flatMap((g) => g.componentes.map((disciplina) => ({ disciplina, area_conhecimento: g.area, nota: "" })));
-  const diversificada = componentesDiversificados.map((disciplina) => ({ disciplina, area_conhecimento: AREA_DIVERSIFICADA, nota: "" }));
-  return [...bnc, ...diversificada];
+// Disciplinas vêm do cadastro real da escola (tela Disciplinas), não de uma lista fixa no código -
+// cada escola tem seu próprio catálogo, com a área de conhecimento que ela mesma escolheu.
+function notasPadrao(disciplinas: DisciplinaCadastrada[]): Nota[] {
+  return disciplinas.map((d) => ({ disciplina: d.nome, area_conhecimento: d.area_conhecimento || "Componentes Curriculares", nota: "" }));
 }
 
-function notasBimestraisPadrao(componentesDiversificados: string[]): NotaBimestral[] {
-  const disciplinas = [...AREAS_BNC.flatMap((g) => g.componentes), ...componentesDiversificados];
-  return disciplinas.flatMap((disciplina) => [1, 2, 3, 4].map((bimestre) => ({ disciplina, bimestre, nota: "" })));
+function notasBimestraisPadrao(disciplinas: DisciplinaCadastrada[]): NotaBimestral[] {
+  return disciplinas.flatMap((d) => [1, 2, 3, 4].map((bimestre) => ({ disciplina: d.nome, bimestre, nota: "" })));
 }
 
-function anoFormVazio(defaults: { estabelecimento: string; municipio: string; uf: string; componentesDiversificados: string[] }): AnoForm {
+// Preserva notas de uma disciplina que não está mais no catálogo atual (ex.: foi desativada ou
+// removida depois de já ter nota lançada) - acrescenta ela no fim em vez de descartar o dado.
+function comAvulsos<T extends { disciplina: string }>(padrao: T[], salvas: T[]): T[] {
+  const nomes = new Set(padrao.map((p) => p.disciplina));
+  const avulsas = salvas.filter((s) => !nomes.has(s.disciplina));
+  return [...padrao, ...avulsas];
+}
+
+function anoFormVazio(defaults: { estabelecimento: string; municipio: string; uf: string; disciplinas: DisciplinaCadastrada[] }): AnoForm {
   return {
     id: null,
     ano_letivo: "",
@@ -78,13 +75,13 @@ function anoFormVazio(defaults: { estabelecimento: string; municipio: string; uf
     carga_horaria_total: "",
     frequencia_percentual: "",
     resultado_final: "",
-    notas: notasPadrao(defaults.componentesDiversificados),
+    notas: notasPadrao(defaults.disciplinas),
     turno: "",
     turma_nome: "",
     numero_chamada: "",
     dias_letivos: "",
     faltas: "",
-    notasBimestrais: notasBimestraisPadrao(defaults.componentesDiversificados),
+    notasBimestrais: notasBimestraisPadrao(defaults.disciplinas),
   };
 }
 
@@ -148,17 +145,19 @@ export default function HistoricoEscolar() {
 
   const { data: logoUrlAssinada } = useSignedUrl("escola-logos", escola?.logo_url);
 
-  const { data: componentesDiversificados } = useQuery({
-    queryKey: ["historico-componentes-diversificados", escolaAtivaId],
+  const { data: disciplinasCadastradas } = useQuery({
+    queryKey: ["disciplinas-historico-escolar", escolaAtivaId],
     enabled: !!escolaAtivaId,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("historico_componentes_diversificados")
-        .select("nome")
+        .from("disciplinas")
+        .select("nome, area_conhecimento")
         .eq("escola_id", escolaAtivaId!)
-        .order("ordem");
+        .eq("ativo", true)
+        .order("area_conhecimento")
+        .order("nome");
       if (error) throw error;
-      return data.map((c) => c.nome);
+      return data.map((d) => ({ nome: d.nome, area_conhecimento: d.area_conhecimento || "Componentes Curriculares" }));
     },
   });
 
@@ -196,14 +195,16 @@ export default function HistoricoEscolar() {
   const abrirNovoAno = () => {
     setAnoForm(anoFormVazio({
       estabelecimento: escola?.nome ?? "", municipio: escola?.cidade ?? "", uf: escola?.uf ?? "",
-      componentesDiversificados: componentesDiversificados ?? [],
+      disciplinas: disciplinasCadastradas ?? [],
     }));
     setAnoDialogOpen(true);
   };
 
   const abrirEditarAno = (ano: NonNullable<typeof anosSalvos>[number]) => {
     const ordenadas = [...ano.historico_escolar_notas].sort((a, b) => a.ordem - b.ordem);
-    const padraoBimestrais = notasBimestraisPadrao(componentesDiversificados ?? []);
+    const salvas = ordenadas.map((n) => ({ disciplina: n.disciplina, area_conhecimento: n.area_conhecimento, nota: n.nota ?? "" }));
+    const padrao = notasPadrao(disciplinasCadastradas ?? []);
+    const padraoBimestrais = notasBimestraisPadrao(disciplinasCadastradas ?? []);
     const bimestraisSalvas = ano.historico_escolar_notas_bimestrais ?? [];
     setAnoForm({
       id: ano.id,
@@ -215,9 +216,8 @@ export default function HistoricoEscolar() {
       carga_horaria_total: ano.carga_horaria_total ?? "",
       frequencia_percentual: ano.frequencia_percentual ?? "",
       resultado_final: ano.resultado_final ?? "",
-      notas: ordenadas.length > 0
-        ? ordenadas.map((n) => ({ disciplina: n.disciplina, area_conhecimento: n.area_conhecimento, nota: n.nota ?? "" }))
-        : notasPadrao(componentesDiversificados ?? []),
+      // Catálogo atual + qualquer disciplina avulsa (ex.: desativada depois) que já tinha nota salva.
+      notas: comAvulsos(padrao, salvas).map((p) => salvas.find((s) => s.disciplina === p.disciplina) ?? p),
       turno: ano.turno ?? "",
       turma_nome: ano.turma_nome ?? "",
       numero_chamada: ano.numero_chamada ?? "",
@@ -374,34 +374,19 @@ export default function HistoricoEscolar() {
       }
     }
 
-    // A lista de linhas da Parte Diversificada no PDF é o catálogo da escola, mas sem perder itens
-    // que algum ano tenha de forma avulsa (adicionados só ali, sem entrar no catálogo).
-    const catalogo = componentesDiversificados ?? [];
-    const avulsos = new Set<string>();
-    for (const a of anosSalvos) {
-      for (const n of a.historico_escolar_notas) {
-        if (n.area_conhecimento === AREA_DIVERSIFICADA && !catalogo.includes(n.disciplina)) avulsos.add(n.disciplina);
-      }
-    }
-    const componentesDiversificadosFinal = [...catalogo, ...avulsos];
-
     // O boletim por bimestre só existe pro ano letivo em curso - o que bate com o "ano de referência"
-    // informado acima, não com todos os anos do histórico.
+    // informado acima, não com todos os anos do histórico. Aparece sempre que esse ano letivo está
+    // cadastrado, mesmo sem nenhuma nota lançada ainda (mostra "-"/"—" em vez de sumir a seção).
     const anoReferenciaNum = Number(anoReferencia) || new Date().getFullYear();
     const anoDoBoletim = anosSalvos.find((a) => a.ano_letivo === anoReferenciaNum);
     const bimestraisDoAno = anoDoBoletim?.historico_escolar_notas_bimestrais ?? [];
-    const temBoletim = !!anoDoBoletim && (
-      bimestraisDoAno.some((n) => n.nota?.trim())
-      || !!anoDoBoletim.turno || !!anoDoBoletim.turma_nome || !!anoDoBoletim.numero_chamada
-      || !!anoDoBoletim.dias_letivos || !!anoDoBoletim.faltas
-    );
-    const anoAtualBoletim = temBoletim
+    const anoAtualBoletim = anoDoBoletim
       ? {
-          turno: anoDoBoletim!.turno ?? "",
-          turma_nome: anoDoBoletim!.turma_nome ?? "",
-          numero_chamada: anoDoBoletim!.numero_chamada ?? "",
-          dias_letivos: anoDoBoletim!.dias_letivos ?? "",
-          faltas: anoDoBoletim!.faltas ?? "",
+          turno: anoDoBoletim.turno ?? "",
+          turma_nome: anoDoBoletim.turma_nome ?? "",
+          numero_chamada: anoDoBoletim.numero_chamada ?? "",
+          dias_letivos: anoDoBoletim.dias_letivos ?? "",
+          faltas: anoDoBoletim.faltas ?? "",
           notas: bimestraisDoAno.map((n) => ({ disciplina: n.disciplina, bimestre: n.bimestre, nota: n.nota ?? "" })),
         }
       : undefined;
@@ -445,9 +430,9 @@ export default function HistoricoEscolar() {
         carga_horaria_total: a.carga_horaria_total ?? "",
         frequencia_percentual: a.frequencia_percentual ?? "",
         resultado_final: a.resultado_final ?? "",
-        notas: [...a.historico_escolar_notas].sort((x, y) => x.ordem - y.ordem).map((n) => ({ disciplina: n.disciplina, nota: n.nota ?? "" })),
+        notas: [...a.historico_escolar_notas].sort((x, y) => x.ordem - y.ordem).map((n) => ({ disciplina: n.disciplina, area_conhecimento: n.area_conhecimento, nota: n.nota ?? "" })),
       })),
-      componentesDiversificados: componentesDiversificadosFinal,
+      disciplinas: disciplinasCadastradas ?? [],
       tipo: tipoDocumento,
       serie_concluida_ou_atual: serieAtual.trim(),
       serie_seguinte: serieSeguinte.trim(),
@@ -461,6 +446,16 @@ export default function HistoricoEscolar() {
   };
 
   const notasComIndice = anoForm?.notas.map((n, i) => ({ ...n, i })) ?? [];
+  const nomesDisciplinasCadastradas = new Set((disciplinasCadastradas ?? []).map((d) => d.nome));
+  const gruposNotasComIndice = (() => {
+    const grupos: { area: string; itens: typeof notasComIndice }[] = [];
+    for (const n of notasComIndice) {
+      let g = grupos.find((g) => g.area === n.area_conhecimento);
+      if (!g) { g = { area: n.area_conhecimento, itens: [] }; grupos.push(g); }
+      g.itens.push(n);
+    }
+    return grupos;
+  })();
 
   return (
     <div className="space-y-6">
@@ -653,53 +648,47 @@ export default function HistoricoEscolar() {
               </div>
 
               <div>
-                <Label>Notas finais - Base Nacional Comum</Label>
-                <p className="text-xs text-muted-foreground mt-1">Use "-" para disciplina não oferecida nesta série e "F" para avaliação só por frequência.</p>
-                <div className="mt-2 space-y-2">
-                  {notasComIndice.filter((n) => n.area_conhecimento !== AREA_DIVERSIFICADA).map((n) => (
-                    <div key={n.i} className="flex gap-2 items-center">
-                      <div className="flex-1 text-sm">
-                        <span className="text-muted-foreground">{n.area_conhecimento}</span> — {n.disciplina}
-                      </div>
-                      <Input
-                        className="w-28" placeholder="Nota"
-                        value={n.nota} onChange={(e) => atualizarNota(n.i, "nota", e.target.value)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <Label>Parte Diversificada / Inova Educação</Label>
+                <Label>Notas finais por disciplina</Label>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Só pra este ano. Pra mudar a lista padrão usada em todo ano novo, acesse Configurações.
+                  Disciplinas vêm do cadastro da escola (tela Disciplinas) - pra acrescentar ou tirar uma, edite lá.
+                  Use "-" para disciplina não oferecida nesta série e "F" para avaliação só por frequência.
                 </p>
-                <div className="mt-2 space-y-2">
-                  {notasComIndice.filter((n) => n.area_conhecimento === AREA_DIVERSIFICADA).map((n) => (
-                    <div key={n.i} className="flex gap-2">
-                      <Input
-                        className="flex-1" placeholder="Componente"
-                        value={n.disciplina} onChange={(e) => atualizarNota(n.i, "disciplina", e.target.value)}
-                      />
-                      <Input
-                        className="w-28" placeholder="Nota"
-                        value={n.nota} onChange={(e) => atualizarNota(n.i, "nota", e.target.value)}
-                      />
-                      <Button
-                        variant="ghost" size="icon" className="text-destructive shrink-0"
-                        onClick={() => setAnoForm({ ...anoForm, notas: anoForm.notas.filter((_, idx) => idx !== n.i) })}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                <div className="mt-2 space-y-3">
+                  {gruposNotasComIndice.map((g) => (
+                    <div key={g.area}>
+                      <p className="text-xs font-medium text-muted-foreground">{g.area}</p>
+                      <div className="mt-1 space-y-2">
+                        {g.itens.map((n) => {
+                          const avulsa = !nomesDisciplinasCadastradas.has(n.disciplina);
+                          return (
+                            <div key={n.i} className="flex gap-2 items-center">
+                              <div className="flex-1 text-sm">
+                                {n.disciplina}
+                                {avulsa && <span className="text-xs text-amber-600 ml-1">(não está mais no cadastro)</span>}
+                              </div>
+                              <Input
+                                className="w-28" placeholder="Nota"
+                                value={n.nota} onChange={(e) => atualizarNota(n.i, "nota", e.target.value)}
+                              />
+                              {avulsa && (
+                                <Button
+                                  variant="ghost" size="icon" className="text-destructive shrink-0"
+                                  onClick={() => setAnoForm({ ...anoForm, notas: anoForm.notas.filter((_, idx) => idx !== n.i) })}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   ))}
-                  <Button
-                    type="button" variant="outline" size="sm"
-                    onClick={() => setAnoForm({ ...anoForm, notas: [...anoForm.notas, { disciplina: "", area_conhecimento: AREA_DIVERSIFICADA, nota: "" }] })}
-                  >
-                    <Plus className="h-4 w-4 mr-2" />Adicionar componente
-                  </Button>
+                  {gruposNotasComIndice.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                      Nenhuma disciplina cadastrada ainda pra esta escola - cadastre em Disciplinas.
+                    </p>
+                  )}
                 </div>
               </div>
 
