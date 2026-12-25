@@ -17,6 +17,7 @@ import {
 import { Plus, FileSignature, Printer, Settings, MoreHorizontal, Save } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { gerarContratoSaas } from "@/lib/contratoSaas";
+import { sanitizarHtml } from "@/lib/sanitizarHtml";
 import { useCnpjLookup, mascaraCNPJ } from "@/hooks/useCnpjLookup";
 
 function formatCurrency(v: number | null | undefined) {
@@ -315,7 +316,7 @@ export default function ContratosSaas() {
     const janela = window.open("", "_blank");
     const html = textoContratoRef.current?.innerHTML ?? textoContrato;
     if (!janela || !html) return;
-    janela.document.write(`<html><head><title>Contrato</title></head><body>${html}</body></html>`);
+    janela.document.write(`<html><head><title>Contrato</title></head><body>${sanitizarHtml(html)}</body></html>`);
     janela.document.close();
     janela.print();
   };
@@ -579,7 +580,7 @@ export default function ContratosSaas() {
                 className="border rounded-md p-4 bg-white focus:outline-none focus:ring-2 focus:ring-primary"
                 contentEditable
                 suppressContentEditableWarning
-                dangerouslySetInnerHTML={{ __html: textoContrato }}
+                dangerouslySetInnerHTML={{ __html: sanitizarHtml(textoContrato) }}
               />
               <div className="flex gap-2">
                 <Button onClick={() => salvarTextoContrato.mutate()} disabled={salvarTextoContrato.isPending} variant="outline" className="flex-1">

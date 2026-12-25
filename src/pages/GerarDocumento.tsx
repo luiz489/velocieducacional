@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { sanitizarHtml } from "@/lib/sanitizarHtml";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -112,7 +113,7 @@ export default function GerarDocumento() {
         // Escola sem logo cadastrado - remove a tag em vez de deixar um ícone quebrado
         html = html.replace(/<img data-logo-path="[^"]*"[^>]*\/>/, "");
       }
-      setResultado(html);
+      setResultado(sanitizarHtml(html));
       toast.success("Documento gerado");
     },
     onError: (err: any) => toast.error("Erro ao gerar documento: " + err.message),
