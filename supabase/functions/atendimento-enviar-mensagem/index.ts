@@ -55,6 +55,17 @@ Deno.serve(async (req: Request) => {
     .from("atendimento_conversas").select("id, escola_id, telefone").eq("id", conversaId).maybeSingle();
   if (errConversa || !conversa) return json({ ok: false, erro: "Conversa não encontrada ou sem permissão." }, 404);
 
+  // Ver a conversa só exige "visualizar"; responder por ela exige "editar".
+  const { data: podeEnviar, error: errPerm } = await caller.rpc("usuario_tem_permissao", {
+    p_escola_id: conversa.escola_id, p_modulo_codigo: "comunicacao", p_acao: "editar",
+  });
+  if (errPerm || podeEnviar !== true) return json({ ok: false, erro: "Você não tem permissão para responder conversas desta escola." }, 403);
+
+  // O link do arquivo é assinado com a chave de serviço: só aceita arquivo da pasta da própria escola.
+  if (midiaPath && (!midiaPath.startsWith(`${conversa.escola_id}/`) || midiaPath.includes(".."))) {
+    return json({ ok: false, erro: "Arquivo inválido para esta conversa." }, 400);
+  }
+
   const db = admin();
   const { data: cfg } = await db.from("escolas_whatsapp_avisos").select("sessao").eq("escola_id", conversa.escola_id).eq("ativo", true).maybeSingle();
   if (!cfg) return json({ ok: false, erro: "O WhatsApp não está mais conectado para esta escola." }, 400);

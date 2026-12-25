@@ -3,8 +3,8 @@ import { admin, cors, json, normalizarDestino, hashCodigo, usuarioTemPermissao, 
 
 // Suporte da secretaria: gera na hora um código de login do app da família,
 // pra ler pro responsável por telefone quando o e-mail não chega ou cai no
-// spam. Diferente de familia-enviar-codigo: AUTENTICADO (verify_jwt=true,
-// default da plataforma) + confere permissão na escola do aluno encontrado,
+// spam. Diferente de familia-enviar-codigo: AUTENTICADO (conferido aqui dentro,
+// verify_jwt=false) + confere permissão em TODAS as escolas dos alunos do responsável,
 // sem limite de tentativas (é a secretaria pedindo, não abuso anônimo), e o
 // código volta em texto puro na resposta — só pra quem já provou permissão.
 const VALIDADE_MIN = 10;
@@ -35,10 +35,29 @@ Deno.serve(async (req) => {
     return json({ ok: false, erro: "nao_cadastrado" }, 404);
   }
 
-  const escolaId = achados[0].escola_id as string;
-  if (!(await usuarioTemPermissao(req, escolaId, "comunicacao", "editar"))) {
-    await db.from("familia_login_tentativas").insert({ canal, destino, resultado: "erro_envio", detalhe: "staff sem permissão de comunicacao nesta escola" });
-    return json({ ok: false, erro: "sem_permissao" }, 403);
+  // O código dá acesso a todos os filhos do responsável, em qualquer escola. Por isso exige permissão
+  // em cada uma delas: não basta a escola do primeiro aluno encontrado.
+  const coluna = canal === "whatsapp" ? "telefone" : "email";
+  const { data: pessoa, error: erroPessoa } = await db.from("familia_pessoas")
+    .select("id, telefone, email").eq(coluna, destino).maybeSingle();
+  if (erroPessoa) return json({ ok: false, erro: "erro_banco" }, 500);
+  const escolas = new Set<string>(achados.map((a: { escola_id: string }) => a.escola_id));
+  if (pessoa) {
+    // a pessoa já existente pode ter outro contato e vínculos manuais, que o login também abre
+    const { data: outros, error: erroOutros } = await db.rpc("familia_achar_alunos", {
+      p_telefone: pessoa.telefone ?? (canal === "whatsapp" ? destino : null),
+      p_email: pessoa.email ?? (canal === "email" ? destino : null),
+    });
+    const { data: vinculos, error: erroVinculos } = await db.from("familia_vinculos")
+      .select("escola_id").eq("pessoa_id", pessoa.id).eq("ativo", true);
+    if (erroOutros || erroVinculos) return json({ ok: false, erro: "erro_banco" }, 500);
+    for (const x of [...(outros ?? []), ...(vinculos ?? [])]) escolas.add(x.escola_id as string);
+  }
+  for (const escolaId of escolas) {
+    if (!(await usuarioTemPermissao(req, escolaId, "comunicacao", "editar"))) {
+      await db.from("familia_login_tentativas").insert({ canal, destino, resultado: "erro_envio", detalhe: "staff sem permissão de comunicacao em todas as escolas do responsável" });
+      return json({ ok: false, erro: "sem_permissao" }, 403);
+    }
   }
 
   const codigo = codigoAleatorio();
